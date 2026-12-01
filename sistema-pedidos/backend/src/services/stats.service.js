@@ -1,5 +1,6 @@
 import prisma from "../prisma.js";
 import { AppError } from "../utils/AppError.js";
+import { computeMargins } from "../utils/margin.js";
 
 export const getProductsStatsService = async ({ range, from, to }) => {
   const now = new Date();
@@ -58,6 +59,7 @@ export const getProductsStatsService = async ({ range, from, to }) => {
     where: orderWhere,
     include: {
       items: { include: { product: true } },
+      user: { select: { name: true } },
     },
     orderBy: {
       confirmedAt: "asc",
@@ -119,6 +121,8 @@ export const getProductsStatsService = async ({ range, from, to }) => {
   }
 
   return {
+    // Ganancia bruta: venta neta - costo congelado en cada línea (por producto, cliente y mes)
+    margins: computeMargins(orders),
     byPaymentMethod,
     products: Array.from(productsMap.values()).sort((a, b) => b.unitsSold - a.unitsSold),
     salesByDay: Array.from(salesByDayMap.values()).sort((a, b) =>

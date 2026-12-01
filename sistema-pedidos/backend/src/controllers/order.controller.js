@@ -70,12 +70,18 @@ export const getMyDraft = async (req, res, next) => {
 
 export const sendOrder = async (req, res, next) => {
   try {
-    await orderService.sendOrder(
+    const order = await orderService.sendOrder(
       req.params.orderId,
       req.user.id
     );
 
-    res.json({ message: "Orden enviada correctamente" });
+    // priceChanges: productos cuyo precio cambió desde que se agregaron al carrito
+    res.json({
+      message: "Orden enviada correctamente",
+      orderId: order.id,
+      total: Number(order.total),
+      priceChanges: order.priceChanges ?? [],
+    });
   } catch (error) {
     next(error);
   }

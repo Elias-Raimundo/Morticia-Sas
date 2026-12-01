@@ -36,7 +36,8 @@ model Product {
   name      String
   unit      String
   price     Float
-  internalPrice Float?
+  internalPrice Float?                         // costo: promedio ponderado de las compras (o el que se cargue a mano)
+  lastCost  Float?                            // costo de la última factura de compra, solo de referencia
   active    Boolean     @default(true)
   createdAt DateTime    @default(now())
   stock     Int         @default(0)
@@ -88,6 +89,7 @@ model OrderItem {
   quantity  Int
   unitPrice Float
   subtotal  Float
+  unitCost  Float?  // costo del producto al confirmar el pedido; null = sin costo registrado (pedidos viejos)
   order     Order   @relation(fields: [orderId], references: [id])
   product   Product @relation(fields: [productId], references: [id])
 }

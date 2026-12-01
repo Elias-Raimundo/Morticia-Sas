@@ -5,6 +5,48 @@ import { sendOrderEmail } from "../utils/mailer.js";
 import { isPlaceholderEmail, customerTaxId } from "../utils/customer.js";
 import { logStockMovement } from "../utils/history.js";
 import { PAYMENT_METHOD_IDS, getEditWindowMinutes, getEditableUntil, formatWindow } from "../utils/payment.js";
+import { isDeliveryAfterToday, parseDeliveryDate } from "../utils/dates.js";
+import { roundMoney, orderTotal, pricedLine } from "../utils/pricing.js";
+
+// Pone al día las líneas de un pedido en borrador con el precio actual de cada producto
+// y recalcula el total con el descuento actual del cliente. Devuelve qué precios cambiaron
+// (para avisarle al cliente) y el total nuevo. Opcionalmente congela también el costo
+// (al confirmar el pedido), para poder calcular la ganancia real después.
+const refreshDraftPricing = async (tx, orderId, userId, { withCost = false } = {}) => {
+  const items = await tx.orderItem.findMany({
+    where: { orderId },
+    include: { product: true },
+  });
+  const user = await tx.user.findUnique({ where: { id: userId }, select: { discount: true } });
+
+  const priceChanges = [];
+  const finalItems = [];
+  for (const item of items) {
+    const line = pricedLine(item.product, item.quantity);
+    const data = {};
+    if (line.unitPrice !== item.unitPrice || line.subtotal !== item.subtotal) {
+      data.unitPrice = line.unitPrice;
+      data.subtotal = line.subtotal;
+      if (line.unitPrice !== item.unitPrice) {
+        priceChanges.push({
+          productId: item.productId,
+          name: item.product.name,
+          oldPrice: item.unitPrice,
+          newPrice: line.unitPrice,
+        });
+      }
+    }
+    if (withCost) data.unitCost = line.unitCost;
+    if (Object.keys(data).length > 0) {
+      await tx.orderItem.update({ where: { id: item.id }, data });
+    }
+    finalItems.push({ ...item, ...data });
+  }
+
+  const total = orderTotal(finalItems, user?.discount);
+  await tx.order.update({ where: { id: orderId }, data: { total } });
+  return { total, priceChanges };
+};
 
 // Los clientes de venta al público tienen email y CUIT de relleno: no se exponen.
 const maskCustomer = (user) =>
@@ -68,8 +110,8 @@ export const updateDraftOrder = async (orderId, userId, body) => {
       if (!body.deliveryDate){
         data.deliveryDate = null;
       }else{
-        const d = new Date(body.deliveryDate);
-        if (Number.isNaN(d.getTime())) throw new AppError("Fecha de entrega inválida", 400);
+        const d = parseDeliveryDate(body.deliveryDate);
+        if (!d) throw new AppError("Fecha de entrega inválida", 400);
         data.deliveryDate = d;
       }
     }
@@ -136,46 +178,20 @@ export const addItemToOrder = async (orderId, userId, productId, quantity) => {
       throw new AppError(`Stock insuficiente. Disponible: ${product.stock}`, 400);
     }
 
+    const { unitPrice, subtotal } = pricedLine(product, requestedQuantity);
     if (existingItem) {
-      const newSubtotal = requestedQuantity * product.price;
-
       await tx.orderItem.update({
         where: { id: existingItem.id },
-        data: {
-          quantity: requestedQuantity,
-          unitPrice: product.price,
-          subtotal: newSubtotal,
-        },
+        data: { quantity: requestedQuantity, unitPrice, subtotal },
       });
     } else {
       await tx.orderItem.create({
-        data: {
-          orderId: Number(orderId),
-          productId,
-          quantity: qty,
-          unitPrice: product.price,
-          subtotal: product.price * qty,
-        },
+        data: { orderId: Number(orderId), productId, quantity: qty, unitPrice, subtotal },
       });
     }
 
-    const items = await tx.orderItem.findMany({
-      where: { orderId: Number(orderId) },
-    });
-
-    const newTotal = items.reduce((acc, item) => acc + item.subtotal, 0);
-
-    const user = await tx.user.findUnique({
-      where: { id: userId },
-    });
-
-    const discountAmount = newTotal * (user.discount / 100);
-    const finalTotal = newTotal - discountAmount;
-
-    await tx.order.update({
-      where: { id: Number(orderId) },
-      data: { total: finalTotal },
-    });
+    // total con los precios y el descuento actuales
+    await refreshDraftPricing(tx, Number(orderId), userId);
   });
 };
 
@@ -235,7 +251,18 @@ export const getOrCreateMyDraft = async (userId) => {
       },
     });
 
-    // 2️⃣ Si no existe, crear uno
+    // 2️⃣ Si existe y tiene productos, se ponen al día precios y descuento, así el
+    // carrito siempre muestra lo que el cliente va a pagar
+    if (draft && draft.items.length > 0) {
+      const { priceChanges } = await refreshDraftPricing(tx, draft.id, userId);
+      draft = await tx.order.findUnique({
+        where: { id: draft.id },
+        include: { items: { include: { product: true } } },
+      });
+      draft.priceChanges = priceChanges;
+    }
+
+    // 3️⃣ Si no existe, crear uno
     if (!draft) {
       draft = await tx.order.create({
         data: {
@@ -276,16 +303,10 @@ export const sendOrder = async (orderId, userId) => {
     if (!order.items || order.items.length === 0) throw new AppError("La orden esta vacia", 400);
     if (!order.deliveryDate) throw new AppError("La orden debe tener fecha de entrega", 400);
 
-    const startToday = new Date();
-    startToday.setHours(0, 0, 0, 0);
-
-    const delivery = order.deliveryDate instanceof Date
-    ? order.deliveryDate
-    : new Date(order.deliveryDate);
-
-    delivery.setHours(0, 0, 0, 0);
-
-    if (delivery <= startToday) throw new AppError("La fecha de entrega debe ser posterior a hoy", 400);
+    // se compara con el día de hoy en Argentina, no con el del servidor (UTC)
+    if (!isDeliveryAfterToday(order.deliveryDate)) {
+      throw new AppError("La fecha de entrega debe ser posterior a hoy", 400);
+    }
 
     for (const item of order.items) {
       if (!item.product || !item.product.active) {
@@ -314,6 +335,11 @@ export const sendOrder = async (orderId, userId) => {
       });
     }
 
+    // Precios, descuento y total se recalculan al confirmar (el carrito pudo quedar
+    // armado días antes, con precios viejos), y se congela el costo de cada producto.
+    const { total: confirmedTotal, priceChanges } = await refreshDraftPricing(tx, id, order.userId, {
+      withCost: true,
+    });
 
     // ✅ Guardamos updated con include (así el PDF tiene todo bien)
     const updated = await tx.order.update({
@@ -349,11 +375,11 @@ export const sendOrder = async (orderId, userId) => {
         userId: order.userId,
         type:"order",
         description: `Pedido #${order.id} confirmado`,
-        amount: Number(order.total),
+        amount: confirmedTotal,
       },
     });
 
-    return { order: updated, admins };
+    return { order: updated, admins, priceChanges };
   }, { timeout: 15000 });
 
   const orderToEmail = result.order;
@@ -397,7 +423,7 @@ export const sendOrder = async (orderId, userId) => {
     console.error("Drbug admins:", adminsToEmail);
   }
 })();
-  return result.order;
+  return { ...result.order, priceChanges: result.priceChanges };
 }
 
 
@@ -620,20 +646,7 @@ export const getOrderPdfForClient = async (orderId, userId) => {
   return buildOrderPdf(order);
 };
 
-const recalcTotalForOrder = async (tx, orderId, userId) => {
-  const items = await tx.orderItem.findMany({ where: { orderId } });
-  const subtotal = items.reduce((acc, it) => acc + it.subtotal, 0);
-
-  const user = await tx.user.findUnique({ where: { id: userId } });
-  const discount = user?.discount ? user.discount : 0;
-
-  const total = subtotal - subtotal * (discount / 100);
-
-  await tx.order.update({
-    where: { id: orderId },
-    data: { total },
-  });
-};
+const recalcTotalForOrder = (tx, orderId, userId) => refreshDraftPricing(tx, orderId, userId);
 
 export const removeItemFromDraft = async (orderId, itemId, userId) => {
   const oid = Number(orderId);
@@ -676,11 +689,9 @@ export const updateItemQtyFromDraft = async (orderId, itemId, userId, quantity) 
     if (!product || !product.active) throw new AppError("Producto no disponible", 400);
     if (q > product.stock) throw new AppError(`Stock insuficiente. Disponible: ${product.stock}`, 400);
 
-    const newSubtotal = q * item.unitPrice;
-
     await tx.orderItem.update({
       where: { id: iid },
-      data: { quantity: q, subtotal: newSubtotal },
+      data: { quantity: q, unitPrice: product.price, subtotal: pricedLine(product, q).subtotal },
     });
 
     await recalcTotalForOrder(tx, oid, userId);
@@ -714,8 +725,6 @@ export const deleteDraftOrder = async (orderId, userId) => {
 // se reajusta el stock, el total y el saldo del cliente (por la diferencia), y se avisa
 // al admin. Los productos que ya estaban conservan el precio con el que se pidieron;
 // los que se agregan toman el precio actual.
-const roundMoney = (n) => Math.round(n * 100) / 100;
-
 export const editConfirmedOrder = async (orderId, userId, body) => {
   const oid = Number(orderId);
   if (Number.isNaN(oid)) throw new AppError("ID inválido", 400);
@@ -736,13 +745,11 @@ export const editConfirmedOrder = async (orderId, userId, body) => {
 
   let newDelivery;
   if (deliveryDate !== undefined && deliveryDate !== null && deliveryDate !== "") {
-    newDelivery = new Date(deliveryDate);
-    if (Number.isNaN(newDelivery.getTime())) throw new AppError("Fecha de entrega inválida", 400);
-    const startToday = new Date();
-    startToday.setHours(0, 0, 0, 0);
-    const d = new Date(newDelivery);
-    d.setHours(0, 0, 0, 0);
-    if (d <= startToday) throw new AppError("La fecha de entrega debe ser posterior a hoy", 400);
+    newDelivery = parseDeliveryDate(deliveryDate);
+    if (!newDelivery) throw new AppError("Fecha de entrega inválida", 400);
+    if (!isDeliveryAfterToday(deliveryDate)) {
+      throw new AppError("La fecha de entrega debe ser posterior a hoy", 400);
+    }
   }
 
   if (
@@ -823,7 +830,7 @@ export const editConfirmedOrder = async (orderId, userId, body) => {
           if (delta !== 0) {
             await tx.orderItem.update({
               where: { id: cur.id },
-              data: { quantity: qty, subtotal: qty * cur.unitPrice },
+              data: { quantity: qty, subtotal: roundMoney(qty * cur.unitPrice) },
             });
             changes.push(`${product.name}: ${oldQty} → ${qty}`);
           }
@@ -833,8 +840,7 @@ export const editConfirmedOrder = async (orderId, userId, body) => {
               orderId: oid,
               productId,
               quantity: qty,
-              unitPrice: product.price,
-              subtotal: product.price * qty,
+              ...pricedLine(product, qty), // precio y costo actuales para lo que se agrega
             },
           });
           changes.push(`Agregó ${product.name} x${qty}`);
@@ -851,9 +857,7 @@ export const editConfirmedOrder = async (orderId, userId, body) => {
 
       // 4) Total nuevo (con el descuento del cliente) y diferencia contra el anterior
       const finalItems = await tx.orderItem.findMany({ where: { orderId: oid } });
-      const subtotal = finalItems.reduce((acc, it) => acc + it.subtotal, 0);
-      const discount = order.user?.discount || 0;
-      const newTotal = roundMoney(subtotal - subtotal * (discount / 100));
+      const newTotal = orderTotal(finalItems, order.user?.discount);
       const diff = roundMoney(newTotal - Number(order.total));
 
       if (Math.abs(diff) >= 0.01) {

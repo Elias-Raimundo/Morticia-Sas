@@ -120,6 +120,17 @@ export default function CreateOrderForm({ onSent }: { onSent?: () => void }) {
     }, {} as Record<string, Product[]>);
   }, [filteredProducts]);
 
+  // Aviso cuando un precio cambió desde que el producto se agregó al carrito
+  const notifyPriceChanges = (changes: unknown, title: string) => {
+    if (!Array.isArray(changes) || changes.length === 0) return;
+    const money = (n: number) =>
+      Number(n).toLocaleString("es-AR", { style: "currency", currency: "ARS" });
+    const detail = (changes as { name: string; oldPrice: number; newPrice: number }[])
+      .map((c) => `${c.name}: ${money(c.oldPrice)} → ${money(c.newPrice)}`)
+      .join(" · ");
+    toast.info(title, { description: detail, duration: 10000 });
+  };
+
   const load = async (showLoader = false) => {
     if (showLoader) setLoading(true);
     try {
@@ -135,6 +146,7 @@ export default function CreateOrderForm({ onSent }: { onSent?: () => void }) {
       if (!prodRes.ok) throw new Error(prodData?.error || "No se pudo obtener productos");
 
       setDraft(draftData);
+      notifyPriceChanges(draftData?.priceChanges, "Se actualizaron precios de tu carrito");
       setProducts(Array.isArray(prodData) ? prodData : []);
       setComments(draftData.comments ?? "");
       setDeliveryDate(draftData.deliveryDate ? String(draftData.deliveryDate).slice(0, 10) : "");
@@ -269,6 +281,7 @@ export default function CreateOrderForm({ onSent }: { onSent?: () => void }) {
         .filter(Boolean)
         .join(" ");
       toast.success(`Pedido enviado. Podés modificarlo durante las próximas ${windowText} desde tu historial.`);
+      notifyPriceChanges(data?.priceChanges, "El pedido se confirmó con los precios actualizados");
       setComments("");
       setDeliveryDate("");
       setPaymentMethod("");

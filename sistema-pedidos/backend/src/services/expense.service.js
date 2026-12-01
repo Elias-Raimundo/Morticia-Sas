@@ -290,15 +290,19 @@ export const payInstallment = async (installmentId, paidAt) => {
   if (installment.paid) throw new AppError("Esa cuota ya está paga", 400);
 
   return prisma.$transaction(async (tx) => {
-    const updated = await tx.expenseInstallment.update({
-      where: { id },
+    // Solo si sigue impaga, en la misma operación (evita el doble pago por doble clic)
+    const marked = await tx.expenseInstallment.updateMany({
+      where: { id, paid: false },
       data: { paid: true, paidAt: toDateOrUndefined(paidAt) ?? new Date() },
     });
+    if (marked.count === 0) throw new AppError("Esa cuota ya está paga", 400);
+    const updated = await tx.expenseInstallment.findUnique({ where: { id } });
 
-    const otherInstallmentsUnpaid = installment.expense.installments.some(
-      (i) => i.id !== id && !i.paid
-    );
-    if (!otherInstallmentsUnpaid) {
+    // se cuenta dentro de la transacción, con el estado actual de las demás cuotas
+    const otherInstallmentsUnpaid = await tx.expenseInstallment.count({
+      where: { expenseId: installment.expenseId, paid: false },
+    });
+    if (otherInstallmentsUnpaid === 0) {
       await tx.expense.update({
         where: { id: installment.expenseId },
         data: { paid: true, paidAt: updated.paidAt },

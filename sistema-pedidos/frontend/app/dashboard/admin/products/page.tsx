@@ -13,7 +13,8 @@ type Product = {
   name: string;
   unit: string;
   price: number;
-  internalPrice?: number | null; // 👈 nuevo
+  internalPrice?: number | null; // costo promedio ponderado de las compras
+  lastCost?: number | null; // costo de la última factura de compra
   stock: number;
   minStock?: number | null; // null = usa el mínimo general
   active: boolean;
@@ -1057,6 +1058,13 @@ return (
                           {p.internalPrice != null ? `$${Number(p.internalPrice).toLocaleString()}` : "N/A"}
                         </div>
 
+                        {p.lastCost != null && p.lastCost !== p.internalPrice && (
+                          <>
+                            <div className="text-gray-500">Última compra</div>
+                            <div className="text-right text-gray-900">${Number(p.lastCost).toLocaleString()}</div>
+                          </>
+                        )}
+
                         <div className="text-gray-500">Stock</div>
                         <div className="text-right">
                           <span
@@ -1137,7 +1145,7 @@ return (
                 <div className="col-span-1">Unidad</div>
                 <div className="col-span-2">Categoría</div>
                 <div className="col-span-1">Precio</div>
-                <div className="col-span-2 text-amber-700">Costo interno</div>
+                <div className="col-span-2 text-amber-700">Costo promedio</div>
                 <div className="col-span-1">Stock</div>
                 <div className="col-span-1 text-right">Act.</div>
                 <div className="col-span-3 text-right">Acciones</div>
@@ -1244,8 +1252,13 @@ return (
                           }
                         />
                       ) : (
-                        <span className="text-amber-700 font-medium">
+                        <span className="text-amber-700 font-medium" title="Costo promedio de las compras">
                           {p.internalPrice != null ? `$${Number(p.internalPrice).toLocaleString()}` : "—"}
+                          {p.lastCost != null && p.lastCost !== p.internalPrice && (
+                            <span className="block text-xs font-normal text-gray-500">
+                              últ. compra ${Number(p.lastCost).toLocaleString()}
+                            </span>
+                          )}
                         </span>
                       )}
                     </div>

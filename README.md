@@ -67,3 +67,21 @@ Base de datos → Supabase
 
 ---
 
+
+---
+
+# Pruebas automáticas
+
+Dentro de `sistema-pedidos/backend`:
+
+```bash
+# Cálculos (precios, descuentos, costo promedio, fechas, ganancia). No necesitan base.
+npm test
+
+# Pedidos, saldos, stock, compras y cuotas contra una base PostgreSQL de PRUEBAS.
+# Cada prueba vacía la base: el nombre tiene que contener "test" o no se ejecuta.
+docker compose up -d                       # Postgres local en el puerto 5434
+docker exec pedidos_db createdb -U postgres pedidos_test
+DATABASE_URL=postgresql://postgres:postgres@localhost:5434/pedidos_test npx prisma migrate deploy
+TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5434/pedidos_test npm run test:db
+```

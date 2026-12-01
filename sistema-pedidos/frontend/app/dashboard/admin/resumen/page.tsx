@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import PurchasesSummary from "@/components/summary/PurchasesSummary";
+import MarginSummary, { type Margins } from "@/components/summary/MarginSummary";
 import {
   ResponsiveContainer,
   LineChart,
@@ -28,6 +29,7 @@ type SalesByDay = {
 };
 
 type StatsResponse = {
+  margins?: Margins;
   byPaymentMethod?: {
     efectivo: number;
     transferencia: number;
@@ -249,6 +251,9 @@ const formatLocalDateFull = (value: string) => {
             </div>
           </div>
         )}
+
+        {/* Ganancia */}
+        {!loading && data?.margins && <MarginSummary margins={data.margins} />}
 
         {/* Productos vendidos */}
         <div className="rounded-2xl border border-gray-200 bg-white shadow-sm overflow-hidden">

@@ -1,6 +1,7 @@
 import prisma from "../prisma.js";
 import { AppError } from "../utils/AppError.js";
 import { logProductChange } from "../utils/history.js";
+import { weightedAverageCost } from "../utils/pricing.js";
 
 export const listInvoicesByProvider = async (providerId) => {
   return prisma.invoice.findMany({
@@ -77,15 +78,26 @@ export const createInvoice = async (data) => {
       },
     });
 
-    // sube stock, actualiza precio costo, y precio de venta si se definió uno
+    // Sube stock, actualiza el costo (promedio ponderado entre lo que había y lo que
+    // entra) y el precio de venta si se definió uno. La fila del producto se bloquea
+    // (FOR UPDATE) para que dos compras simultáneas no calculen el promedio con el mismo
+    // stock de partida.
     const reason = `Compra factura ${number ? "N° " + number : "#" + invoice.id}`;
     for (const it of items) {
+      await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${it.productId} FOR UPDATE`;
       const before = await tx.product.findUnique({ where: { id: it.productId } });
+      const newCost = weightedAverageCost({
+        currentStock: before.stock,
+        currentCost: before.internalPrice,
+        quantity: it.quantity,
+        unitCost: it.unitCost,
+      });
       const after = await tx.product.update({
         where: { id: it.productId },
         data: {
           stock: { increment: it.quantity },
-          internalPrice: it.unitCost,
+          internalPrice: newCost,
+          lastCost: it.unitCost,
           ...(it.salePrice != null ? { price: it.salePrice } : {}),
         },
       });
@@ -170,10 +182,14 @@ export const payInstallment = async (installmentId, { method } = {}) => {
   if (installment.paid) throw new AppError("Esa cuota ya está paga", 400);
 
   return prisma.$transaction(async (tx) => {
-    await tx.invoiceInstallment.update({
-      where: { id },
+    // Se marca como paga solo si sigue impaga, en la misma operación: si llegan dos
+    // pedidos a la vez (doble clic), el segundo no encuentra la cuota impaga y no
+    // registra un segundo pago.
+    const marked = await tx.invoiceInstallment.updateMany({
+      where: { id, paid: false },
       data: { paid: true, paidAt: new Date() },
     });
+    if (marked.count === 0) throw new AppError("Esa cuota ya está paga", 400);
 
     return tx.providerMovement.create({
       data: {

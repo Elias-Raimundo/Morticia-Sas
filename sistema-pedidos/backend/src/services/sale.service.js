@@ -5,6 +5,7 @@ import { hashPassword } from "../utils/hash.js";
 import { buildRemitoPdf, remitoNumber } from "../utils/remitoPdf.js";
 import { PLACEHOLDER_EMAIL_DOMAIN, PLACEHOLDER_ID_PREFIX } from "../utils/customer.js";
 import { logStockMovement } from "../utils/history.js";
+import { orderTotal, pricedLine } from "../utils/pricing.js";
 
 const clean = (v) => {
   const t = typeof v === "string" ? v.trim() : "";
@@ -106,16 +107,15 @@ export const createSale = async ({ customer, items, paymentMethod, comments, dis
         if (updated.count === 0) {
           throw new AppError(`Stock insuficiente para ${p.name}. Disponible: ${p.stock}`, 400);
         }
-        lines.push({ productId, quantity: qty, unitPrice: p.price, subtotal: p.price * qty });
+        lines.push({ productId, quantity: qty, ...pricedLine(p, qty) }); // precio y costo actuales
       }
 
       // 4) Total, con el descuento del cliente (si tiene) salvo que se mande un
       // descuento manual puntual para esta venta (ej: "te doy X% por comprarme tanto"),
       // que lo reemplaza sin tocar el descuento habitual guardado en la cuenta.
-      const subtotal = lines.reduce((acc, l) => acc + l.subtotal, 0);
       const effectiveDiscount =
         discountPercent === null || discountPercent === undefined ? user.discount || 0 : discountPercent;
-      const total = Math.round((subtotal - subtotal * (effectiveDiscount / 100)) * 100) / 100;
+      const total = orderTotal(lines, effectiveDiscount);
 
       // 5) Venta
       const method = clean(paymentMethod);
