@@ -7,6 +7,7 @@ import { logStockMovement } from "../utils/history.js";
 import { PAYMENT_METHOD_IDS, getEditWindowMinutes, getEditableUntil, formatWindow } from "../utils/payment.js";
 import { isDeliveryAfterToday, parseDeliveryDate } from "../utils/dates.js";
 import { roundMoney, orderTotal, pricedLine } from "../utils/pricing.js";
+import { planDelivery } from "../utils/delivery.js";
 
 // Pone al día las líneas de un pedido en borrador con el precio actual de cada producto
 // y recalcula el total con el descuento actual del cliente. Devuelve qué precios cambiaron
@@ -514,37 +515,97 @@ export const cancelOrder = async (orderId, userId) => {
   }, { timeout: 15000 });
 };
 
-export const deliverOrder = async (orderId) => {
-  return await prisma.$transaction(async (tx) => {
+// Entrega de un pedido, completa o con faltantes ("salieron 8 de las 10 cajas").
+//  - Lo que no se entregó vuelve al stock (restock, por defecto) o se da por perdido.
+//  - El total baja a lo entregado (con el mismo descuento del pedido) y la diferencia
+//    se descuenta del saldo del cliente con un movimiento propio.
+//  - El pedido se marca como entregado en un único paso atómico: si se aprieta
+//    "Entregar" dos veces, la segunda falla y no se ajusta el saldo dos veces.
+export const deliverOrder = async (orderId, { items: delivered, restock = true } = {}, userId) => {
+  const id = Number(orderId);
+  if (Number.isNaN(id)) throw new AppError("ID inválido", 400);
 
+  return prisma.$transaction(async (tx) => {
     const order = await tx.order.findUnique({
-      where: { id: Number(orderId) },
+      where: { id },
+      include: { items: { include: { product: { select: { name: true } } } } },
     });
-
     if (!order) throw new AppError("Orden no encontrada", 404);
-
-
     if (order.status !== "confirmed") {
-        throw new AppError("Solo se pueden entregar órdenes confirmadas", 400);
+      throw new AppError("Solo se pueden entregar órdenes confirmadas", 400);
     }
 
-    // Cambiar estado
-    await tx.order.update({
-      where: { id: Number(orderId) },
-      data: { status: "delivered" },
-    });
+    let plan;
+    try {
+      plan = planDelivery(order.items, order.total, delivered);
+    } catch (e) {
+      throw new AppError(e.message, 400);
+    }
 
-    // Notificar al cliente
+    const claimed = await tx.order.updateMany({
+      where: { id, status: "confirmed" },
+      data: {
+        status: "delivered",
+        deliveredAt: new Date(),
+        total: plan.newTotal,
+        hasShortage: plan.shortages.length > 0,
+      },
+    });
+    if (claimed.count === 0) throw new AppError("Este pedido ya fue entregado o cancelado", 400);
+
+    for (const line of plan.lines) {
+      await tx.orderItem.update({
+        where: { id: line.itemId },
+        data: { deliveredQuantity: line.delivered, subtotal: line.subtotal },
+      });
+
+      if (line.missing > 0 && restock) {
+        await tx.product.update({
+          where: { id: line.productId },
+          data: { stock: { increment: line.missing } },
+        });
+        await logStockMovement(tx, {
+          productId: line.productId,
+          delta: line.missing,
+          reason: `Faltante pedido #${id} (no se entregó, vuelve al stock)`,
+          userId,
+        });
+      }
+    }
+
+    const detail = plan.shortages
+      .map((l) => `${l.name}: ${l.delivered} de ${l.ordered}`)
+      .join(", ");
+
+    if (plan.adjustment !== 0) {
+      await tx.balanceMovement.create({
+        data: {
+          userId: order.userId,
+          type: "delivery_adjustment",
+          description: `Faltantes en la entrega del pedido #${id} (${detail})`,
+          amount: plan.adjustment,
+        },
+      });
+    }
+
     await tx.notification.create({
       data: {
         userId: order.userId,
-        message: `Tu orden #${order.id} fue entregada`,
-        orderId: order.id,
+        message: plan.shortages.length
+          ? `Tu orden #${id} fue entregada con faltantes (${detail}). Se descontó lo que no llegó.`
+          : `Tu orden #${id} fue entregada`,
+        orderId: id,
       },
     });
 
-    return order;
-  });
+    return {
+      orderId: id,
+      total: plan.newTotal,
+      adjustment: plan.adjustment,
+      shortages: plan.shortages,
+      restocked: restock,
+    };
+  }, { timeout: 15000 });
 };
 
 

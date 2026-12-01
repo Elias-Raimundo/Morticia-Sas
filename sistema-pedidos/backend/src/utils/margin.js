@@ -1,4 +1,5 @@
 import { roundMoney } from "./pricing.js";
+import { effectiveQuantity } from "./delivery.js";
 
 const AR_TZ = "America/Argentina/Buenos_Aires";
 const monthKey = (date) =>
@@ -50,12 +51,13 @@ export const computeMargins = (orders) => {
     for (const it of order.items) {
       const revenue = Number(it.subtotal) * factor;
       const hasCost = it.unitCost !== null && it.unitCost !== undefined;
-      const cost = hasCost ? Number(it.unitCost) * it.quantity : 0;
+      const qty = effectiveQuantity(it); // lo entregado, no lo pedido
+      const cost = hasCost ? Number(it.unitCost) * qty : 0;
 
       const product =
         byProduct.get(it.productId) ??
         emptyBucket({ productId: it.productId, productName: it.product?.name ?? `#${it.productId}`, units: 0 });
-      product.units += it.quantity;
+      product.units += qty;
 
       for (const b of [totals, product, client, monthBucket]) {
         b.revenue += revenue;

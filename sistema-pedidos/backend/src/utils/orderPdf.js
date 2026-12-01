@@ -178,12 +178,15 @@ export function buildOrderPdf(order) {
         }
 
         const name = it?.product?.name ?? `Producto #${it?.productId ?? "—"}`;
-        const qty = it?.quantity ?? 0;
+        const ordered = it?.quantity ?? 0;
+        // entrega con faltantes: se muestra "entregado/pedido" (ej: 8/10)
+        const partial = it?.deliveredQuantity != null && it.deliveredQuantity !== ordered;
+        const qty = partial ? `${it.deliveredQuantity}/${ordered}` : String(ordered);
         const price = it?.unitPrice ?? 0;
         const sub = it?.subtotal ?? 0;
 
-        doc.text(String(name), colProducto + 6, y, { width: 270 });
-        doc.text(String(qty), colCant, y, { width: 45, align: "right" });
+        doc.text(String(name) + (partial ? " (faltante)" : ""), colProducto + 6, y, { width: 270 });
+        doc.text(qty, colCant, y, { width: 45, align: "right" });
         doc.text(money(price), colPrecio, y, { width: 70, align: "right" });
         doc.text(money(sub), colSub, y, { width: 85, align: "right" });
 

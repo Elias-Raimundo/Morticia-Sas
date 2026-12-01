@@ -100,9 +100,14 @@ export const cancelOrder = async (req, res, next) => {
 
 export const deliverOrder = async (req, res, next) => {
   try {
-    await orderService.deliverOrder(req.params.orderId);
+    const result = await orderService.deliverOrder(req.params.orderId, req.body ?? {}, req.user.id);
 
-    res.json({ message: "Orden marcada como entregada" });
+    res.json({
+      message: result.shortages.length
+        ? "Pedido entregado con faltantes. Se ajustó el saldo del cliente."
+        : "Orden marcada como entregada",
+      ...result,
+    });
   } catch (error) {
     next(error);
   }

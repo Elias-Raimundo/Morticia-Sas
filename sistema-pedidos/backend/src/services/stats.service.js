@@ -1,6 +1,7 @@
 import prisma from "../prisma.js";
 import { AppError } from "../utils/AppError.js";
 import { computeMargins } from "../utils/margin.js";
+import { effectiveQuantity } from "../utils/delivery.js";
 
 export const getProductsStatsService = async ({ range, from, to }) => {
   const now = new Date();
@@ -78,7 +79,7 @@ export const getProductsStatsService = async ({ range, from, to }) => {
       totalSold: 0,
     };
 
-    current.unitsSold += item.quantity;
+    current.unitsSold += effectiveQuantity(item); // entregado, no pedido
     current.totalSold += Number(item.subtotal);
 
     productsMap.set(item.productId, current);

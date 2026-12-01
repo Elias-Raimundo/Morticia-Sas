@@ -74,6 +74,8 @@ model Order {
   clientPaymentMethod String?             // forma de pago que eligió el cliente al hacer el pedido: "transferencia" | "efectivo" | "qr"
   editedAt     DateTime?                  // última vez que el cliente modificó el pedido ya confirmado
   editCount    Int         @default(0)
+  deliveredAt  DateTime?                  // cuándo se entregó
+  hasShortage  Boolean     @default(false) // se entregó con faltantes (menos de lo pedido)
   user         User        @relation(fields: [userId], references: [id])
   items        OrderItem[]
 
@@ -90,6 +92,7 @@ model OrderItem {
   unitPrice Float
   subtotal  Float
   unitCost  Float?  // costo del producto al confirmar el pedido; null = sin costo registrado (pedidos viejos)
+  deliveredQuantity Int? // lo que se entregó; null = todavía no se entregó (o pedido viejo: se entregó todo)
   order     Order   @relation(fields: [orderId], references: [id])
   product   Product @relation(fields: [productId], references: [id])
 }

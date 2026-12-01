@@ -7,11 +7,15 @@ import { formatCountdown, useCountdown } from "@/lib/useCountdown";
 import { PAYMENT_LABELS } from "./PaymentMethodPicker";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { CreditCard, Pencil } from "lucide-react";
+import DeliverOrderModal from "./DeliverOrderModal";
 type OrderStatus = "draft" | "confirmed" | "delivered" | "cancelled";
 
 interface OrderItem{
   id: number;
   quantity: number;
+  deliveredQuantity?: number | null; // entrega con faltantes
+  unitPrice?: number;
+  subtotal?: number;
   product?: {
     id: number;
     name: string;
@@ -30,6 +34,7 @@ interface Order {
   clientPaymentMethod?: string | null;
   editedAt?: string | null;
   editableUntil?: string | null;
+  hasShortage?: boolean;
   user?:{
     name?: string;
     email?: string;
@@ -79,6 +84,7 @@ export default function OrderCard({
 }) {
   const confirmDialog = useConfirm();
   const [loading, setLoading] = useState<null | "confirm" | "cancel" | "deliver" | "delete" >(null);
+  const [delivering, setDelivering] = useState(false);
 
   const orderId = String(order.id);
 
@@ -146,7 +152,7 @@ export default function OrderCard({
   const displayDate = order.confirmedAt ?? order.createdAt;
 
   const totalUnits =
-    order.items?.reduce((acc, item) => acc + Number(item.quantity || 0), 0) ?? 0;
+    order.items?.reduce((acc, item) => acc + Number(item.deliveredQuantity ?? item.quantity ?? 0), 0) ?? 0;
 
   const previewItems = order.items?.slice(0, 3) ?? [];
 
@@ -226,7 +232,10 @@ export default function OrderCard({
               <div className="space-y-1 text-sm text-gray-700">
                 {previewItems.map((item) => (
                   <div key={item.id} className="flex justify-between text-sm text-gray-700">
-                    • {item.product?.name ?? `Producto #${item.id}`} x{item.quantity}
+                    • {item.product?.name ?? `Producto #${item.id}`}{" "}
+                    {item.deliveredQuantity != null && item.deliveredQuantity !== item.quantity
+                      ? `x${item.deliveredQuantity} de ${item.quantity}`
+                      : `x${item.quantity}`}
                   </div>
                 ))}
 
@@ -240,11 +249,16 @@ export default function OrderCard({
           )}
 
           {/* Forma de pago / modificado */}
-          {(order.clientPaymentMethod || order.editedAt) && (
+          {(order.clientPaymentMethod || order.editedAt || order.hasShortage) && (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               {order.clientPaymentMethod && (
                 <span className="rounded-full border border-gray-200 bg-white px-2.5 py-1 font-medium text-gray-700">
                   <CreditCard className="mr-1 inline-block h-3.5 w-3.5 align-[-2px]" />{PAYMENT_LABELS[order.clientPaymentMethod] ?? order.clientPaymentMethod}
+                </span>
+              )}
+              {order.hasShortage && (
+                <span className="rounded-full border border-orange-200 bg-orange-50 px-2.5 py-1 font-medium text-orange-800">
+                  Entregado con faltantes
                 </span>
               )}
               {order.editedAt && (
@@ -317,7 +331,7 @@ export default function OrderCard({
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
-                    run("deliver");
+                    setDelivering(true);
                   }}
                   disabled={loading !== null}
                   className="w-full rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-60 sm:w-auto"
@@ -348,6 +362,20 @@ export default function OrderCard({
           )}
         </div>
       </div>
+
+      {delivering && (
+        <DeliverOrderModal
+          orderId={order.id}
+          clientName={clientName}
+          total={Number(order.total ?? 0)}
+          items={order.items ?? []}
+          onClose={() => setDelivering(false)}
+          onDelivered={() => {
+            setDelivering(false);
+            onChanged?.();
+          }}
+        />
+      )}
     </div>
   );
 }

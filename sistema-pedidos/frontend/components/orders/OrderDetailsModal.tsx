@@ -15,6 +15,7 @@ type Item = {
   id: number;
   productId: number;
   quantity: number;
+  deliveredQuantity?: number | null; // entrega con faltantes
   unitPrice: number;
   subtotal: number;
   product?: { name: string; unit?:string } | null;
@@ -111,7 +112,7 @@ export default function OrderDetailsModal({
       `Hola${order.user?.name ? ` ${order.user.name}` : ""}! Te paso el detalle de tu pedido #${order.id} en Morticia:`,
       "",
       ...(order.items ?? []).map(
-        (i) => `• ${i.quantity} x ${i.product?.name ?? "Producto"}${i.product?.unit ? ` (${i.product.unit})` : ""} — ${money(i.subtotal)}`
+        (i) => `• ${i.deliveredQuantity != null && i.deliveredQuantity !== i.quantity ? `${i.deliveredQuantity} de ${i.quantity}` : i.quantity} x ${i.product?.name ?? "Producto"}${i.product?.unit ? ` (${i.product.unit})` : ""} — ${money(i.subtotal)}`
       ),
       "",
       `*Total: ${money(order.total)}*`,
@@ -427,7 +428,16 @@ export default function OrderDetailsModal({
                           </button>
                         </>
                       ) : (
-                        <div className="text-right w-full text-gray-800">{it.quantity}</div>
+                        <div className="text-right w-full text-gray-800">
+                          {it.deliveredQuantity != null && it.deliveredQuantity !== it.quantity ? (
+                            <span title="Entregado de lo pedido">
+                              <b>{it.deliveredQuantity}</b> de {it.quantity}
+                              <span className="block text-xs text-orange-700">faltante</span>
+                            </span>
+                          ) : (
+                            it.quantity
+                          )}
+                        </div>
                       )}
                     </div>
 

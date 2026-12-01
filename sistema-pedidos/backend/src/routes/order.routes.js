@@ -2,7 +2,7 @@ import express from "express";
 import { authMiddleware, requireRole } from "../middleware/auth.middleware.js";
 import * as orderController from "../controllers/order.controller.js";
 import { validate } from "../middleware/validate.middleware.js";
-import { orderIdParamSchema, createOrderItemSchema, editOrderSchema } from "../validators/order.validator.js";
+import { orderIdParamSchema, createOrderItemSchema, editOrderSchema, deliverOrderSchema } from "../validators/order.validator.js";
 
 const router = express.Router();
 
@@ -98,6 +98,7 @@ router.patch(
   authMiddleware,
   requireRole("admin"),
   validate(orderIdParamSchema, "params"),
+  validate(deliverOrderSchema),
   orderController.deliverOrder
 );
 

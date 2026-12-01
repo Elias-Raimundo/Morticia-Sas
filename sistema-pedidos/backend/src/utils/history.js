@@ -11,6 +11,7 @@ const sourceFromReason = (reason = "") => {
 
   if (reason.startsWith("Compra")) return "compra";
   if (reason.startsWith("Cancelación")) return "cancelacion";
+  if (reason.startsWith("Faltante")) return "faltante";
   if (reason.startsWith("Edición pedido")) return "edicion_pedido";
   if (reason.startsWith("Pedido")) return "pedido";
   if (reason.startsWith("Venta")) return "venta";
