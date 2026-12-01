@@ -235,7 +235,15 @@ export default function DashboardLayout({
                               {n.message}
                             </div>
                             <div className="mt-1 text-xs text-gray-500">
-                              {new Date(n.createdAt).toLocaleString("es-AR")}
+                              {new Date(n.createdAt).toLocaleString("es-AR", {
+                                day: "2-digit",
+                                month: "2-digit",
+                                year: "numeric",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                                hourCycle: "h23", // 18:10 y no "06:10" sin a. m./p. m.
+                                timeZone: "America/Argentina/Buenos_Aires",
+                              })}
                             </div>
                           </div>
 
