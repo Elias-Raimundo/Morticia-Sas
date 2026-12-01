@@ -17,3 +17,19 @@ export const setPassword = async (req, res, next) => {
     next(error);
   }
 };
+
+export const listPendingAccounts = async (req, res, next) => {
+  try {
+    res.json(await accountService.listPendingAccounts());
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const approveAccount = async (req, res, next) => {
+  try {
+    res.json(await accountService.approveAccount(req.params.id));
+  } catch (e) {
+    next(e);
+  }
+};

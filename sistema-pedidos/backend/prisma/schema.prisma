@@ -17,6 +17,7 @@ model User {
   active           Boolean           @default(true)
   receiveOrderEmails Boolean         @default(true)
   hasAccess        Boolean           @default(true)   // false = cliente de venta al público, sin login
+  pendingApproval  Boolean           @default(false)  // se registró sola y el admin todavía no la aprobó: no puede entrar
   legalName        String?                            // razón social
   contactEmail     String?                            // mail de contacto (los sin acceso no tienen email real)
   discount         Float             @default(0)
@@ -146,6 +147,7 @@ model Notification {
   orderId       Int?
   expenseId     Int?
   installmentId Int?
+  link          String?             // a dónde lleva al tocarla (ej: aprobar una cuenta nueva)
   read          Boolean             @default(false)
   createdAt     DateTime            @default(now())
   user          User                @relation(fields: [userId], references: [id])

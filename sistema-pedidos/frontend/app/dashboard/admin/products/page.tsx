@@ -1,5 +1,7 @@
 "use client";
 
+import Pagination from "@/components/ui/Pagination";
+import { usePagination } from "@/lib/usePagination";
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import ProductHistoryModal from "@/components/products/ProductHistoryModal";
@@ -548,6 +550,8 @@ const filteredItems = items.filter((p) => {
   const matchesSearch = !listSearchQuery.trim() || p.name.toLowerCase().includes(listSearchQuery.trim().toLowerCase());
   return matchesCategory && matchesSearch;
 });
+// de a 25 productos; vuelve a la página 1 al cambiar la búsqueda o la categoría
+const productsPage = usePagination(filteredItems, 25, [listCategoryFilter, listSearchQuery]);
 
 
   if (loading) return <PageSkeleton />;
@@ -951,7 +955,7 @@ return (
         <>
           {/* Mobile */}
           <div className="divide-y md:hidden">
-            {filteredItems.map((p) => {
+            {productsPage.items.map((p) => {
               const isEditing = editingId === p.id;
 
               return (
@@ -1151,7 +1155,7 @@ return (
                 <div className="col-span-3 text-right">Acciones</div>
               </div>
 
-              {filteredItems.map((p, idx) => {
+              {productsPage.items.map((p, idx) => {
                 const isEditing = editingId === p.id;
 
                 return (
@@ -1349,6 +1353,14 @@ return (
               })}
             </div>
           </div>
+          <Pagination
+            className="border-t px-4 py-3"
+            page={productsPage.page}
+            totalPages={productsPage.totalPages}
+            total={productsPage.total}
+            pageSize={productsPage.pageSize}
+            onChange={productsPage.setPage}
+          />
         </>
       )}
     </div>

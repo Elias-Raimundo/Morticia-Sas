@@ -1,3 +1,4 @@
+import { parsePagination, paged } from "../utils/pagination.js";
 import * as quoteService from "../services/quote.service.js";
 
 export const createQuote = async (req, res, next) => {
@@ -11,7 +12,9 @@ export const createQuote = async (req, res, next) => {
 
 export const listQuotes = async (req, res, next) => {
   try {
-    res.json(await quoteService.listQuotes());
+    const p = parsePagination(req.query, { defaultSize: 7, maxSize: 50 });
+    const { items, total } = await quoteService.listQuotes(p);
+    res.json(paged(items, total, p));
   } catch (error) {
     next(error);
   }

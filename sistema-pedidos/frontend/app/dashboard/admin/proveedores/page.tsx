@@ -1,5 +1,7 @@
 "use client";
 
+import Pagination from "@/components/ui/Pagination";
+import { usePagination } from "@/lib/usePagination";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
@@ -104,6 +106,8 @@ export default function ProveedoresPage() {
     : items;
 
   const totalDeuda = filteredItems.reduce((acc, p) => acc + p.debt, 0);
+  // de a 20 proveedores; vuelve a la página 1 al buscar
+  const providersPage = usePagination(filteredItems, 20, [searchQuery]);
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-amber-50 via-white to-white p-4 md:p-6 space-y-6">
@@ -198,8 +202,9 @@ export default function ProveedoresPage() {
         ) : filteredItems.length === 0 ? (
           <div className="p-6 text-gray-600">No hay proveedores que coincidan con la búsqueda.</div>
         ) : (
+          <>
           <div className="divide-y">
-            {filteredItems.map((p) => (
+            {providersPage.items.map((p) => (
               <Link
                 key={p.id}
                 href={`/dashboard/admin/proveedores/${p.id}`}
@@ -223,6 +228,15 @@ export default function ProveedoresPage() {
               </Link>
             ))}
           </div>
+          <Pagination
+            className="border-t px-4 py-3"
+            page={providersPage.page}
+            totalPages={providersPage.totalPages}
+            total={providersPage.total}
+            pageSize={providersPage.pageSize}
+            onChange={providersPage.setPage}
+          />
+          </>
         )}
       </div>
     </div>

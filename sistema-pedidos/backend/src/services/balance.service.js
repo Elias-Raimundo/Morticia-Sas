@@ -70,6 +70,7 @@ export const getAllClientsBalances = async () => {
     where: {
       role: "client",
       active: true,
+      pendingApproval: false, // las pendientes se ven aparte, en "Cuentas para aprobar"
     },
     select: {
       id: true,

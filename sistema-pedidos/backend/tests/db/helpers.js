@@ -22,6 +22,7 @@ process.env.JWT_SECRET ||= "secreto-de-pruebas-123";
 // El mailer exige una clave para cargarse. En las pruebas los admins no reciben mails
 // (receiveOrderEmails: false), así que nunca se llega a enviar nada.
 process.env.RESEND_API_KEY = "re_test_no_se_usa";
+process.env.MAIL_DISABLED = "1"; // ningún mail sale desde las pruebas
 
 export const { default: prisma } = await import("../../src/prisma.js");
 

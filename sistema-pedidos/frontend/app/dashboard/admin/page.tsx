@@ -1,9 +1,12 @@
 "use client";
 
+import Pagination from "@/components/ui/Pagination";
+import { usePagination } from "@/lib/usePagination";
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import ClientBalanceModal from "@/components/balance/ClientBalanceModal";
 import SetPasswordModal from "@/components/accounts/SetPasswordModal";
+import PendingAccounts from "@/components/accounts/PendingAccounts";
 import { toast } from "sonner";
 import { useAuth } from "@/context/Auth.context";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -138,6 +141,8 @@ export default function AdminPage() {
   const filteredItems = items.filter((item) =>
     item.name.toLowerCase().includes(searchQuery.trim().toLowerCase())
   );
+  // de a 20 clientes; vuelve a la página 1 al buscar
+  const clientsPage = usePagination(filteredItems, 20, [searchQuery]);
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-amber-50 via-white to-white p-6 space-y-6">
@@ -150,6 +155,9 @@ export default function AdminPage() {
           </p>
         </div>
       </div>
+
+      {/* cuentas registradas que esperan aprobación (si no hay, no se muestra) */}
+      <PendingAccounts onApproved={load} />
 
       <div className="rounded-2xl border border-gray-200 bg-white shadow-sm overflow-hidden">
         <div className="px-5 py-4 border-b bg-gray-50">
@@ -172,7 +180,7 @@ export default function AdminPage() {
           <>
             {/* Mobile */}
             <div className="divide-y md:hidden">
-              {filteredItems.map((item) => (
+              {clientsPage.items.map((item) => (
                 <div key={item.id} className="p-4 space-y-3">
                   <div>
                     <div className="font-semibold text-gray-900">{item.name}</div>
@@ -231,7 +239,7 @@ export default function AdminPage() {
                   <div className="col-span-6 text-right">Acción</div>
                 </div>
 
-                {filteredItems.map((item, idx) => (
+                {clientsPage.items.map((item, idx) => (
                   <div
                     key={item.id}
                     className={`grid grid-cols-12 gap-2 px-4 py-3 border-b text-sm items-center ${
@@ -288,6 +296,14 @@ export default function AdminPage() {
                 ))}
               </div>
             </div>
+            <Pagination
+              className="border-t px-4 py-3"
+              page={clientsPage.page}
+              totalPages={clientsPage.totalPages}
+              total={clientsPage.total}
+              pageSize={clientsPage.pageSize}
+              onChange={clientsPage.setPage}
+            />
           </>
         )}
       </div>

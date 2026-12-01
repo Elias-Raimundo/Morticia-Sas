@@ -76,7 +76,11 @@ export default function RegisterStep2Page() {
       }
 
       localStorage.removeItem(STORAGE_KEY);
-      toast.success("Usuario creado correctamente");
+      // la cuenta queda pendiente hasta que un admin la apruebe
+      toast.success("¡Listo! Tu cuenta quedó pendiente de aprobación.", {
+        description: "Te avisamos por mail cuando la administración la habilite.",
+        duration: 10000,
+      });
       router.push("/login");
     } catch {
       toast.error("Error de red");

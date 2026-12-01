@@ -342,9 +342,9 @@ export const uploadProductImage = async (id, file) => {
 };
 
 // Auditoría global de precios y stock (todos los productos), con filtros
-export const getAllProductHistory = async ({ search, field, source, from, to, limit } = {}) => {
-  const take = Math.min(Math.max(Number(limit) || 300, 1), 1000);
-
+// Auditoría, paginada desde el servidor (antes traía solo los últimos 300 cambios y los
+// más viejos no se podían ver).
+export const getAllProductHistory = async ({ search, field, source, from, to, skip = 0, take = 50 } = {}) => {
   const where = {};
   if (search && String(search).trim()) {
     where.productName = { contains: String(search).trim(), mode: "insensitive" };
@@ -357,20 +357,25 @@ export const getAllProductHistory = async ({ search, field, source, from, to, li
   if (from || to) {
     where.createdAt = {};
     if (from) {
-      const d = new Date(`${from}T00:00:00`);
+      const d = new Date(`${from}T00:00:00-03:00`); // día argentino, no del servidor (UTC)
       if (Number.isNaN(d.getTime())) throw new AppError("Fecha 'desde' inválida", 400);
       where.createdAt.gte = d;
     }
     if (to) {
-      const d = new Date(`${to}T23:59:59`);
+      const d = new Date(`${to}T23:59:59.999-03:00`);
       if (Number.isNaN(d.getTime())) throw new AppError("Fecha 'hasta' inválida", 400);
       where.createdAt.lte = d;
     }
   }
 
-  return prisma.productHistory.findMany({
-    where,
-    orderBy: { createdAt: "desc" },
-    take,
-  });
+  const [items, total] = await Promise.all([
+    prisma.productHistory.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip,
+      take,
+    }),
+    prisma.productHistory.count({ where }),
+  ]);
+  return { items, total };
 };

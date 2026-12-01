@@ -8,6 +8,11 @@ const router = express.Router();
 
 router.use(authMiddleware, requireRole("admin"));
 
+// Cuentas que se registraron solas y esperan aprobación
+router.get("/pending", accountController.listPendingAccounts);
+router.post("/:id/approve", validate(accountIdParamSchema, "params"), accountController.approveAccount);
+// (rechazar una cuenta pendiente = eliminarla, con el DELETE de abajo)
+
 // Eliminar (o archivar, si tiene historial) una cuenta de cliente o de administrador
 router.delete("/:id", validate(accountIdParamSchema, "params"), accountController.deleteAccount);
 

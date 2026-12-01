@@ -1,5 +1,6 @@
 "use client";
 
+import Pagination from "@/components/ui/Pagination";
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { ListSkeleton } from "@/components/ui/Skeleton";
@@ -67,6 +68,19 @@ export default function AuditoriaPage() {
   const [to, setTo] = useState("");
   const [entries, setEntries] = useState<Entry[]>([]);
   const [loading, setLoading] = useState(true);
+  // paginado desde el servidor, de a 50 cambios
+  const PAGE_SIZE = 50;
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+
+  // al cambiar un filtro se vuelve a la página 1
+  const filtersKey = JSON.stringify([search, field, source, from, to]);
+  const [prevFiltersKey, setPrevFiltersKey] = useState(filtersKey);
+  if (filtersKey !== prevFiltersKey) {
+    setPrevFiltersKey(filtersKey);
+    setPage(1);
+  }
 
   // Recarga cuando cambia un filtro (el texto espera un momento a que termines de escribir)
   useEffect(() => {
@@ -80,12 +94,23 @@ export default function AuditoriaPage() {
         if (source) params.set("source", source);
         if (from) params.set("from", from);
         if (to) params.set("to", to);
+        params.set("page", String(page));
+        params.set("pageSize", String(PAGE_SIZE));
 
         const res = await apiFetch(`/api/products/admin/history?${params.toString()}`);
-        const data = await res.json().catch(() => []);
-        if (!cancelled) setEntries(res.ok && Array.isArray(data) ? data : []);
+        const data = await res.json().catch(() => null);
+        if (!cancelled) {
+          const ok = res.ok && data && Array.isArray(data.items);
+          setEntries(ok ? data.items : []);
+          setTotal(ok ? data.total : 0);
+          setTotalPages(ok ? data.totalPages : 1);
+        }
       } catch {
-        if (!cancelled) setEntries([]);
+        if (!cancelled) {
+          setEntries([]);
+          setTotal(0);
+          setTotalPages(1);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -95,7 +120,7 @@ export default function AuditoriaPage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [search, field, source, from, to]);
+  }, [search, field, source, from, to, page]);
 
   const inputClass =
     "w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400";
@@ -219,6 +244,17 @@ export default function AuditoriaPage() {
                   </tbody>
                 </table>
               </div>
+              <Pagination
+                className="border-t px-4 py-3"
+                page={page}
+                totalPages={totalPages}
+                total={total}
+                pageSize={PAGE_SIZE}
+                onChange={(p) => {
+                  setPage(p);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+              />
             </>
           )}
         </div>

@@ -212,6 +212,7 @@ export default function HistorialPage() {
                 isAdmin={isAdmin}
                 onChanged={loadOrders}
                 onOpen={openDetails}
+                resetKey={JSON.stringify([clientFilter, dateFrom, dateTo])}
               />
             )}
           </div>

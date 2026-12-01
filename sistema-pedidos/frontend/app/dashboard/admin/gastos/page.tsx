@@ -1,5 +1,7 @@
 "use client";
 
+import Pagination from "@/components/ui/Pagination";
+import { usePagination } from "@/lib/usePagination";
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { toast } from "sonner";
@@ -185,6 +187,9 @@ export default function GastosPage() {
     const t = setTimeout(() => setSearch(searchInput), 500);
     return () => clearTimeout(t);
   }, [searchInput]);
+
+  // de a 20 gastos; vuelve a la página 1 al cambiar un filtro (no al pagar o editar uno)
+  const expensesPage = usePagination(expenses, 20, [dateFrom, dateTo, paidFilter, categoryFilter, search]);
 
   const createCategory = async () => {
     const cleanName = newCategoryName.trim();
@@ -837,8 +842,9 @@ export default function GastosPage() {
         ) : expenses.length === 0 ? (
           <div className="p-6 text-gray-600">No hay gastos que coincidan.</div>
         ) : (
+          <>
           <div className="divide-y">
-            {expenses.map((e) => {
+            {expensesPage.items.map((e) => {
               const overdue = !e.paid && e.dueDate && new Date(e.dueDate) < new Date(new Date().toDateString());
 
               if (editingId === e.id) {
@@ -1089,6 +1095,15 @@ export default function GastosPage() {
               );
             })}
           </div>
+          <Pagination
+            className="border-t px-4 py-3"
+            page={expensesPage.page}
+            totalPages={expensesPage.totalPages}
+            total={expensesPage.total}
+            pageSize={expensesPage.pageSize}
+            onChange={expensesPage.setPage}
+          />
+          </>
         )}
       </div>
     </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import Pagination from "@/components/ui/Pagination";
+import { usePagination } from "@/lib/usePagination";
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { toast } from "sonner";
@@ -346,6 +348,8 @@ export default function BienesPage() {
     return true;
   });
   const filtersActive = !!(query || categoryFilter || localFilter);
+  // de a 20 bienes; vuelve a la página 1 al cambiar un filtro
+  const assetsPage = usePagination(filteredItems, 20, [searchQuery, categoryFilter, localFilter]);
 
   const totalCapital = filteredItems.reduce((acc, a) => acc + (a.totalCost ?? 0), 0);
 
@@ -668,8 +672,9 @@ export default function BienesPage() {
         ) : filteredItems.length === 0 ? (
           <div className="p-6 text-gray-600">No hay bienes que coincidan con los filtros.</div>
         ) : (
+          <>
           <div className="divide-y">
-            {filteredItems.map((a) => {
+            {assetsPage.items.map((a) => {
               const pending = (a.totalCost ?? 0) - a.paidTotal;
 
               if (editingId === a.id) {
@@ -883,6 +888,15 @@ export default function BienesPage() {
               );
             })}
           </div>
+          <Pagination
+            className="border-t px-4 py-3"
+            page={assetsPage.page}
+            totalPages={assetsPage.totalPages}
+            total={assetsPage.total}
+            pageSize={assetsPage.pageSize}
+            onChange={assetsPage.setPage}
+          />
+          </>
         )}
       </div>
     </div>

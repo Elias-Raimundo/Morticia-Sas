@@ -1,5 +1,7 @@
 "use client";
 
+import Pagination from "@/components/ui/Pagination";
+import { usePagination } from "@/lib/usePagination";
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { toast } from "sonner";
@@ -47,6 +49,8 @@ export default function ClientBalanceModal({
 
   const [orderOpen, setOrderOpen] = useState(false);
   const [selectedOrderId, setSelectedOrderId]= useState<number | null>(null);
+  // de a 15 movimientos; vuelve a la página 1 al recargar (por ejemplo, después de un pago)
+  const movementsPage = usePagination(data?.movements ?? [], 15, [data]);
 
   const openOrder = (id:number) => {
     setSelectedOrderId(id);
@@ -253,7 +257,7 @@ export default function ClientBalanceModal({
                       No hay movimientos.
                     </div>
                   ) : (
-                    data.movements.map((m) => (
+                    movementsPage.items.map((m) => (
                       <div key={m.id} className="space-y-3 p-4">
                         <div className="flex items-center justify-between text-sm">
                           <span className="text-gray-500">Fecha</span>
@@ -307,7 +311,7 @@ export default function ClientBalanceModal({
                         No hay movimientos.
                       </div>
                     ) : (
-                      data.movements.map((m, idx) => (
+                      movementsPage.items.map((m, idx) => (
                         <div
                           key={m.id}
                           className={`grid grid-cols-12 gap-2 border-b px-4 py-3 text-sm items-center ${
@@ -346,6 +350,14 @@ export default function ClientBalanceModal({
                   </div>
                 </div>
               </div>
+              <Pagination
+                className="pt-1"
+                page={movementsPage.page}
+                totalPages={movementsPage.totalPages}
+                total={movementsPage.total}
+                pageSize={movementsPage.pageSize}
+                onChange={movementsPage.setPage}
+              />
             </>
           )}
         </div>

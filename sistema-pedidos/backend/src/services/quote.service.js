@@ -104,14 +104,19 @@ export const createQuote = async ({ customer, items, discountPercent, comments }
   };
 };
 
-export const listQuotes = async (limit = 50) => {
-  const quotes = await prisma.quote.findMany({
-    orderBy: { createdAt: "desc" },
-    take: limit,
-    include: { items: { select: { id: true } } },
-  });
+// Presupuestos, del más nuevo al más viejo, de a una página.
+export const listQuotes = async ({ skip = 0, take = 50 } = {}) => {
+  const [quotes, total] = await Promise.all([
+    prisma.quote.findMany({
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], // id: desempate si se crearon en el mismo instante
+      skip,
+      take,
+      include: { items: { select: { id: true } } },
+    }),
+    prisma.quote.count(),
+  ]);
 
-  return quotes.map((q) => ({
+  const items = quotes.map((q) => ({
     id: q.id,
     number: quoteNumber(q.id),
     createdAt: q.createdAt,
@@ -120,6 +125,7 @@ export const listQuotes = async (limit = 50) => {
     customer: { name: q.customerName, legalName: q.legalName },
     itemsCount: q.items.length,
   }));
+  return { items, total };
 };
 
 export const getQuotePdf = async (quoteId) => {

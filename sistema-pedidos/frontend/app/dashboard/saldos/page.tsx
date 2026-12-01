@@ -1,5 +1,7 @@
 "use client";
 
+import Pagination from "@/components/ui/Pagination";
+import { usePagination } from "@/lib/usePagination";
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { toast } from "sonner";
@@ -48,6 +50,9 @@ export default function BalancePage() {
   useEffect(() => {
     load();
   }, []);
+
+  // de a 20 movimientos; vuelve a la página 1 al recargar con otras fechas
+  const movementsPage = usePagination(movements, 20, [movements]);
 
   const formatDate = (value: string) => {
     const d = new Date(value);
@@ -158,7 +163,7 @@ export default function BalancePage() {
           <>
             {/* Mobile */}
             <div className="divide-y md:hidden">
-              {movements.map((m) => (
+              {movementsPage.items.map((m) => (
                 <div key={m.id} className="p-4 space-y-3">
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-gray-500">Fecha</span>
@@ -196,7 +201,7 @@ export default function BalancePage() {
                   <div className="col-span-3 text-right">Monto</div>
                 </div>
 
-                {movements.map((m, idx) => (
+                {movementsPage.items.map((m, idx) => (
                   <div
                     key={m.id}
                     className={`grid grid-cols-12 gap-2 px-4 py-3 border-b text-sm items-center ${
@@ -223,6 +228,14 @@ export default function BalancePage() {
                 ))}
               </div>
             </div>
+            <Pagination
+              className="border-t px-4 py-3"
+              page={movementsPage.page}
+              totalPages={movementsPage.totalPages}
+              total={movementsPage.total}
+              pageSize={movementsPage.pageSize}
+              onChange={movementsPage.setPage}
+            />
           </>
         )}
       </div>

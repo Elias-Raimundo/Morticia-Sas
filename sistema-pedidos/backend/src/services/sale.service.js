@@ -177,18 +177,24 @@ export const createSale = async ({ customer, items, paymentMethod, comments, dis
   );
 };
 
-export const listSales = async (limit = 50) => {
-  const orders = await prisma.order.findMany({
-    where: { isCounterSale: true },
-    orderBy: { createdAt: "desc" },
-    take: limit,
-    include: {
-      user: { select: { id: true, name: true, legalName: true } },
-      items: { select: { id: true } },
-    },
-  });
+// Ventas al público, de la más nueva a la más vieja, de a una página.
+export const listSales = async ({ skip = 0, take = 50 } = {}) => {
+  const where = { isCounterSale: true };
+  const [orders, total] = await Promise.all([
+    prisma.order.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], // id: desempate si se crearon en el mismo instante
+      skip,
+      take,
+      include: {
+        user: { select: { id: true, name: true, legalName: true } },
+        items: { select: { id: true } },
+      },
+    }),
+    prisma.order.count({ where }),
+  ]);
 
-  return orders.map((o) => ({
+  const items = orders.map((o) => ({
     id: o.id,
     remito: remitoNumber(o.id),
     createdAt: o.createdAt,
@@ -198,6 +204,7 @@ export const listSales = async (limit = 50) => {
     customer: { id: o.user.id, name: o.user.name, legalName: o.user.legalName },
     itemsCount: o.items.length,
   }));
+  return { items, total };
 };
 
 export const getRemitoPdf = async (saleId) => {

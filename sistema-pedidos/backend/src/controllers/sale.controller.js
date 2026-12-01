@@ -1,4 +1,5 @@
 import * as saleService from "../services/sale.service.js";
+import { parsePagination, paged } from "../utils/pagination.js";
 
 export const createSale = async (req, res, next) => {
   try {
@@ -11,7 +12,9 @@ export const createSale = async (req, res, next) => {
 
 export const listSales = async (req, res, next) => {
   try {
-    res.json(await saleService.listSales());
+    const p = parsePagination(req.query, { defaultSize: 7, maxSize: 50 });
+    const { items, total } = await saleService.listSales(p);
+    res.json(paged(items, total, p));
   } catch (error) {
     next(error);
   }

@@ -225,6 +225,8 @@ export default function DashboardLayout({
 
                                 if (n.orderId) {
                                   router.push(`/dashboard?orderId=${n.orderId}`);
+                                } else if (typeof n.link === "string" && n.link.startsWith("/dashboard")) {
+                                  router.push(n.link); // ej: aprobar una cuenta nueva
                                 }
                               } catch (error) {
                                 console.error(error);

@@ -10,6 +10,9 @@ export async function sendOrderEmail({
   pdfBuffer,
   filename,
 }) {
+  // MAIL_DISABLED=1 (pruebas): no se manda nada
+  if (process.env.MAIL_DISABLED === "1") return null;
+
   const toList = Array.isArray(to)
     ? to
     : String(to)
@@ -23,12 +26,8 @@ export async function sendOrderEmail({
     subject,
     html,
     replyTo: replyTo || undefined,
-    attachments: [
-      {
-        filename,
-        content: pdfBuffer,
-      },
-    ],
+    // el adjunto es opcional (el mail de "cuenta aprobada" no lleva PDF)
+    attachments: pdfBuffer ? [{ filename, content: pdfBuffer }] : undefined,
   });
 
   if (error) {

@@ -26,10 +26,11 @@ const getUserStatus = async (userId) => {
 
   const user = await prisma.user.findUnique({
     where: { id: key },
-    select: { active: true, passwordChangedAt: true },
+    select: { active: true, passwordChangedAt: true, pendingApproval: true },
   });
   const status = {
     active: !!user && user.active,
+    pendingApproval: !!user?.pendingApproval,
     // en segundos, igual que el "iat" del token
     passwordChangedAt: user?.passwordChangedAt ? Math.floor(user.passwordChangedAt.getTime() / 1000) : null,
     expires: Date.now() + STATUS_CACHE_MS,
@@ -58,6 +59,10 @@ export const authMiddleware = async (req, res, next) => {
     const status = await getUserStatus(decoded.id);
     if (!status.active) {
       return next(new AppError("Esta cuenta ya no está disponible", 401));
+    }
+    // cuenta registrada que el admin todavía no aprobó (por si tuviera un token igual)
+    if (status.pendingApproval) {
+      return next(new AppError("Tu cuenta todavía no fue aprobada", 401));
     }
     // Token emitido antes del último cambio de contraseña: la sesión se cerró
     if (status.passwordChangedAt && (decoded.iat ?? 0) < status.passwordChangedAt) {

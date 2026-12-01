@@ -1,3 +1,4 @@
+import { parsePagination, paged } from "../utils/pagination.js";
 import * as productService from "../services/product.service.js";
 
 export const getActiveProducts = async (req, res, next) => {
@@ -88,8 +89,10 @@ export const getProductHistory = async (req, res, next) => {
 
 export const getAllProductHistory = async (req, res, next) => {
   try {
-    const { search, field, source, from, to, limit } = req.query;
-    res.json(await productService.getAllProductHistory({ search, field, source, from, to, limit }));
+    const { search, field, source, from, to } = req.query;
+    const p = parsePagination(req.query, { defaultSize: 50, maxSize: 200 });
+    const { items, total } = await productService.getAllProductHistory({ search, field, source, from, to, ...p });
+    res.json(paged(items, total, p));
   } catch (e) {
     next(e);
   }

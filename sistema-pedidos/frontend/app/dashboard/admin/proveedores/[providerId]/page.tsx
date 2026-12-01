@@ -1,5 +1,7 @@
 "use client";
 
+import Pagination from "@/components/ui/Pagination";
+import { usePagination } from "@/lib/usePagination";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
@@ -400,6 +402,9 @@ export default function ProviderDetailPage() {
     }
   };
 
+  // facturas de a 10 (antes del "if (loading)": los hooks no pueden ir después)
+  const invoicesPage = usePagination(provider?.invoices ?? [], 10, [providerId]);
+
   if (loading) return <PageSkeleton />;
   if (!provider) return <div className="p-6 text-gray-600">Proveedor no encontrado.</div>;
 
@@ -676,7 +681,7 @@ export default function ProviderDetailPage() {
           {provider.invoices.length === 0 ? (
             <div className="p-5 text-sm text-gray-500">Todavía no hay facturas cargadas.</div>
           ) : (
-            provider.invoices.map((inv) => (
+            invoicesPage.items.map((inv) => (
               <div key={inv.id} className="p-4 md:p-5 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -811,6 +816,14 @@ export default function ProviderDetailPage() {
             ))
           )}
         </div>
+        <Pagination
+          className="border-t px-4 py-3"
+          page={invoicesPage.page}
+          totalPages={invoicesPage.totalPages}
+          total={invoicesPage.total}
+          pageSize={invoicesPage.pageSize}
+          onChange={invoicesPage.setPage}
+        />
       </div>
 
       {/* Ajustes manuales + ledger */}

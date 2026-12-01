@@ -42,17 +42,34 @@ export const register = async (data) => {
 
   const hashedPassword = await hashPassword(password);
 
-  const user = await prisma.user.create({
-    data: {
-      name,
-      lastName,
-      email: safeEmail,
-      password: hashedPassword,
-      dniCuil: safeDniCuil,
-      address,
-      phone,
-      role: "client",
-    },
+  // La cuenta queda PENDIENTE: no puede entrar ni hacer pedidos hasta que un admin la
+  // apruebe desde Administración. A cada admin le llega un aviso en la campanita.
+  const user = await prisma.$transaction(async (tx) => {
+    const created = await tx.user.create({
+      data: {
+        name,
+        lastName,
+        email: safeEmail,
+        password: hashedPassword,
+        dniCuil: safeDniCuil,
+        address,
+        phone,
+        role: "client",
+        pendingApproval: true,
+      },
+    });
+
+    const admins = await tx.user.findMany({ where: { role: "admin", active: true }, select: { id: true } });
+    if (admins.length > 0) {
+      await tx.notification.createMany({
+        data: admins.map((a) => ({
+          userId: a.id,
+          message: `Cuenta nueva para aprobar: ${name} ${lastName} (${safeEmail})`,
+          link: "/dashboard/admin#pendientes",
+        })),
+      });
+    }
+    return created;
   });
 
   const { password: _, ...safeUser } = user;
@@ -77,6 +94,10 @@ export const login = async (data) => {
 
   if (user.hasAccess === false) {
     throw new Error("Esta cuenta no tiene acceso al sistema.");
+  }
+
+  if (user.pendingApproval) {
+    throw new Error("Tu cuenta todavía no fue aprobada. Te avisamos por mail cuando la administración la habilite.");
   }
 
   const token = generateToken(user);

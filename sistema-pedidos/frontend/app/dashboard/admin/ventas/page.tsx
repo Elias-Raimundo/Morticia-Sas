@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import Pagination from "@/components/ui/Pagination";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { ShoppingCart, X } from "lucide-react";
@@ -86,8 +87,12 @@ export default function VentasPage() {
   const confirmDialog = useConfirm();
   const [products, setProducts] = useState<Product[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
-  const [sales, setSales] = useState<Sale[]>([]);
-  const [quotes, setQuotes] = useState<Quote[]>([]);
+  // últimas ventas y presupuestos: de a 7, paginados desde el servidor
+  const PAGE_SIZE = 7;
+  type Paged<T> = { items: T[]; total: number; page: number; totalPages: number };
+  const emptyPage = { items: [], total: 0, page: 1, totalPages: 1 };
+  const [sales, setSales] = useState<Paged<Sale>>(emptyPage);
+  const [quotes, setQuotes] = useState<Paged<Quote>>(emptyPage);
   const [loading, setLoading] = useState(true);
 
   // Venta al público (de verdad, con stock y saldo) o presupuesto (no toca stock ni
@@ -122,24 +127,31 @@ export default function VentasPage() {
     paymentSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  const load = async () => {
+  const loadSales = async (page = 1) => {
+    const res = await apiFetch(`/api/sales?page=${page}&pageSize=${PAGE_SIZE}`);
+    const data = await res.json().catch(() => null);
+    if (res.ok && data && Array.isArray(data.items)) setSales(data);
+  };
+
+  const loadQuotes = async (page = 1) => {
+    const res = await apiFetch(`/api/quotes?page=${page}&pageSize=${PAGE_SIZE}`);
+    const data = await res.json().catch(() => null);
+    if (res.ok && data && Array.isArray(data.items)) setQuotes(data);
+  };
+
+  // salesPage / quotesPage: en qué página quedarse al recargar (después de anular una
+  // venta se queda en la misma; después de crear una nueva, vuelve a la primera)
+  const load = async ({ salesPage = 1, quotesPage = 1 } = {}) => {
     try {
-      const [pRes, cRes, sRes, qRes] = await Promise.all([
+      const [pRes, cRes] = await Promise.all([
         apiFetch("/api/products"),
         apiFetch("/api/balance/admin/clients"),
-        apiFetch("/api/sales"),
-        apiFetch("/api/quotes"),
+        loadSales(salesPage),
+        loadQuotes(quotesPage),
       ]);
-      const [p, c, s, q] = await Promise.all([
-        pRes.json().catch(() => []),
-        cRes.json().catch(() => []),
-        sRes.json().catch(() => []),
-        qRes.json().catch(() => []),
-      ]);
+      const [p, c] = await Promise.all([pRes.json().catch(() => []), cRes.json().catch(() => [])]);
       setProducts(Array.isArray(p) ? p : []);
       setClients(Array.isArray(c) ? c : []);
-      setSales(Array.isArray(s) ? s : []);
-      setQuotes(Array.isArray(q) ? q : []);
     } catch (e) {
       console.error(e);
       toast.error("No se pudieron cargar los datos");
@@ -174,8 +186,7 @@ export default function VentasPage() {
 
   const productQuery = productSearch.trim().toLowerCase();
   const productResults = products
-    .filter((p) => !productQuery || p.name.toLowerCase().includes(productQuery))
-    .slice(0, 8);
+    .filter((p) => !productQuery || p.name.toLowerCase().includes(productQuery));
 
   const clientQuery = clientSearch.trim().toLowerCase();
   const clientResults = clients
@@ -184,8 +195,7 @@ export default function VentasPage() {
         !clientQuery ||
         c.name.toLowerCase().includes(clientQuery) ||
         (c.legalName ?? "").toLowerCase().includes(clientQuery)
-    )
-    .slice(0, 6);
+    );
 
   // ---------- carrito ----------
   // Un presupuesto no reserva stock: se puede cotizar más cantidad de la que hay hoy
@@ -357,7 +367,7 @@ export default function VentasPage() {
         }
 
         resetForm();
-        load(); // actualiza la lista de presupuestos (no toca stock ni saldo)
+        load({ salesPage: sales.page }); // actualiza la lista de presupuestos (no toca stock ni saldo)
         return;
       }
 
@@ -389,7 +399,7 @@ export default function VentasPage() {
       }
 
       resetForm();
-      load(); // actualiza stock, clientes y la lista de ventas
+      load({ quotesPage: quotes.page }); // actualiza stock, clientes y la lista de ventas
     } finally {
       setSubmitting(false);
     }
@@ -412,7 +422,7 @@ export default function VentasPage() {
         return;
       }
       toast.success("Venta anulada");
-      load();
+      load({ salesPage: sales.page, quotesPage: quotes.page }); // se queda en la misma página
     } finally {
       setCancelingId(null);
     }
@@ -556,7 +566,11 @@ export default function VentasPage() {
                   value={clientSearch}
                   onChange={(e) => setClientSearch(e.target.value)}
                 />
-                <ul className="divide-y rounded-lg border border-gray-200">
+                <p className="text-xs text-gray-500">
+                  {clientResults.length} {clientResults.length === 1 ? "cliente" : "clientes"}
+                </p>
+                {/* todos los clientes, con scroll (antes solo se veían 6) */}
+                <ul className="max-h-80 divide-y overflow-y-auto overscroll-contain rounded-lg border border-gray-200">
                   {clientResults.length === 0 ? (
                     <li className="px-3 py-2 text-sm text-gray-500">No hay clientes que coincidan.</li>
                   ) : (
@@ -596,10 +610,16 @@ export default function VentasPage() {
           value={productSearch}
           onChange={(e) => setProductSearch(e.target.value)}
         />
+        {!loading && (
+          <p className="-mt-2 text-xs text-gray-500">
+            {productResults.length} {productResults.length === 1 ? "producto" : "productos"}
+          </p>
+        )}
         {loading ? (
           <ListSkeleton className="py-2" />
         ) : (
-          <ul className="divide-y rounded-lg border border-gray-200">
+          // todos los productos, con scroll (antes solo se veían 8)
+          <ul className="max-h-96 divide-y overflow-y-auto overscroll-contain rounded-lg border border-gray-200">
             {productResults.length === 0 ? (
               <li className="px-3 py-2 text-sm text-gray-500">No hay productos que coincidan.</li>
             ) : (
@@ -829,11 +849,12 @@ export default function VentasPage() {
         </div>
         {loading ? (
           <ListSkeleton className="p-5" />
-        ) : sales.length === 0 ? (
+        ) : sales.total === 0 ? (
           <div className="p-5 text-sm text-gray-600">Todavía no registraste ventas al público.</div>
         ) : (
+          <>
           <ul className="divide-y">
-            {sales.map((s) => {
+            {sales.items.map((s) => {
               const cancelled = s.status === "cancelled";
               return (
                 <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
@@ -886,6 +907,15 @@ export default function VentasPage() {
               );
             })}
           </ul>
+          <Pagination
+            className="border-t px-5 py-3"
+            page={sales.page}
+            totalPages={sales.totalPages}
+            total={sales.total}
+            pageSize={PAGE_SIZE}
+            onChange={(p) => loadSales(p)}
+          />
+          </>
         )}
       </div>
 
@@ -897,11 +927,12 @@ export default function VentasPage() {
         </div>
         {loading ? (
           <ListSkeleton className="p-5" />
-        ) : quotes.length === 0 ? (
+        ) : quotes.total === 0 ? (
           <div className="p-5 text-sm text-gray-600">Todavía no generaste presupuestos.</div>
         ) : (
+          <>
           <ul className="divide-y">
-            {quotes.map((q) => (
+            {quotes.items.map((q) => (
               <li key={q.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -930,6 +961,15 @@ export default function VentasPage() {
               </li>
             ))}
           </ul>
+          <Pagination
+            className="border-t px-5 py-3"
+            page={quotes.page}
+            totalPages={quotes.totalPages}
+            total={quotes.total}
+            pageSize={PAGE_SIZE}
+            onChange={(p) => loadQuotes(p)}
+          />
+          </>
         )}
       </div>
     </div>

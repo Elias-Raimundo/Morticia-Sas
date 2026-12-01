@@ -2,6 +2,8 @@ import prisma from "../prisma.js";
 import { AppError } from "../utils/AppError.js";
 import { invalidateUserStatus } from "../middleware/auth.middleware.js";
 import { hashPassword } from "../utils/hash.js";
+import { sendOrderEmail } from "../utils/mailer.js";
+import { escapeHtml } from "../utils/html.js";
 
 // Elimina una cuenta:
 //  - Si no tiene pedidos ni movimientos de saldo, se borra de verdad.
@@ -78,4 +80,49 @@ export const setPassword = async (id, password) => {
   invalidateUserStatus(userId); // sus sesiones abiertas se cierran
 
   return { message: "Contraseña actualizada" };
+};
+
+// ---------- Cuentas que se registraron solas y esperan aprobación ----------
+
+export const listPendingAccounts = () =>
+  prisma.user.findMany({
+    where: { role: "client", active: true, pendingApproval: true },
+    select: {
+      id: true, name: true, lastName: true, email: true, dniCuil: true,
+      phone: true, address: true, createdAt: true,
+    },
+    orderBy: { createdAt: "asc" },
+  });
+
+// Aprueba la cuenta: desde ahí puede entrar y hacer pedidos. Se le avisa por mail
+// (si el mail falla, la cuenta queda aprobada igual) y con una notificación.
+export const approveAccount = async (id) => {
+  const userId = Number(id);
+  if (Number.isNaN(userId)) throw new AppError("ID inválido", 400);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const marked = await tx.user.updateMany({
+      where: { id: userId, active: true, pendingApproval: true },
+      data: { pendingApproval: false },
+    });
+    if (marked.count === 0) throw new AppError("No hay una cuenta pendiente con ese ID", 404);
+
+    await tx.notification.create({
+      data: { userId, message: "¡Tu cuenta fue aprobada! Ya podés hacer pedidos." },
+    });
+    return tx.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true } });
+  });
+  invalidateUserStatus(userId);
+
+  sendOrderEmail({
+    to: updated.email,
+    subject: "Tu cuenta en Morticia fue aprobada",
+    html: `
+      <div style="font-family: Arial, sans-serif;">
+        <h2>¡Hola ${escapeHtml(updated.name)}!</h2>
+        <p>Tu cuenta ya está habilitada. Podés entrar con tu email y la contraseña que elegiste al registrarte.</p>
+      </div>`,
+  }).catch((e) => console.error(`No se pudo mandar el mail de aprobación a la cuenta #${userId}:`, e?.message ?? e));
+
+  return { message: "Cuenta aprobada", user: updated };
 };

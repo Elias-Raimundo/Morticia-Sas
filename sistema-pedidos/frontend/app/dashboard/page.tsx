@@ -258,6 +258,7 @@ export default function DashboardPage() {
                   isAdmin={isAdmin}
                   onChanged={loadData}
                   onOpen={openDetails}
+                  resetKey={JSON.stringify([clientFilter, dateFrom, dateTo])}
                 />
               )}
             </div>
