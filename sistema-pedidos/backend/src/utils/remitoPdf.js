@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { customerEmail, customerTaxId } from "./customer.js";
+import { effectiveQuantity } from "./delivery.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const TZ = "America/Argentina/Buenos_Aires";
@@ -36,7 +37,9 @@ const formatDateTime = (value) => {
 
 const capitalize = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
-// Remito de una venta al público. No es una factura: lo aclara al pie.
+// Remito de lo que salió del depósito: ventas al público y pedidos de sucursales ya
+// entregados. Muestra lo ENTREGADO (si hubo faltantes, lo aclara). No es una factura:
+// lo aclara al pie.
 export function buildRemitoPdf(order) {
   return new Promise((resolve, reject) => {
     try {
@@ -51,7 +54,13 @@ export function buildRemitoPdf(order) {
       const bottomLimit = pageHeight - margin - 10;
 
       const user = order?.user ?? {};
-      const items = Array.isArray(order?.items) ? order.items : [];
+      const allItems = Array.isArray(order?.items) ? order.items : [];
+      // en el remito va lo que salió; lo que no se entregó nada se informa como faltante
+      const items = allItems.filter((it) => effectiveQuantity(it) > 0);
+      const shortages = allItems.filter(
+        (it) => it.deliveredQuantity != null && it.deliveredQuantity < it.quantity
+      );
+      const isBranchOrder = !order?.isCounterSale;
       const logoPath = path.join(__dirname, "../assets/logo2sin.png");
 
       // ===== Encabezado =====
@@ -65,8 +74,8 @@ export function buildRemitoPdf(order) {
       doc.font("Helvetica-Bold").fontSize(24).fillColor("#111").text("REMITO", textX, margin + 2, { width: textW });
       doc.font("Helvetica-Bold").fontSize(12).fillColor("#111").text(`N° ${remitoNumber(order?.id ?? 0)}`, textX, margin + 32, { width: textW });
       doc.font("Helvetica").fontSize(10).fillColor("#333")
-        .text("Morticia-SAS", textX, margin + 50, { width: textW })
-        .text(`Fecha: ${formatDateTime(order?.createdAt)}`, textX, margin + 63, { width: textW });
+        .text(isBranchOrder ? `Morticia-SAS · Pedido #${order?.id}` : "Morticia-SAS", textX, margin + 50, { width: textW })
+        .text(`Fecha: ${formatDateTime(order?.deliveredAt ?? order?.createdAt)}`, textX, margin + 63, { width: textW });
 
       const headerBottom = margin + logoSize + 12;
       doc.moveTo(margin, headerBottom).lineTo(margin + contentWidth, headerBottom).strokeColor("#d1d5db").stroke();
@@ -126,10 +135,11 @@ export function buildRemitoPdf(order) {
         const sub = Number(it?.subtotal) || 0;
         subtotal += sub;
 
-        const label = `${name}${unit}`;
+        const qty = effectiveQuantity(it);
+        const label = qty !== it.quantity ? `${name}${unit} (pedido: ${it.quantity})` : `${name}${unit}`;
         const h = doc.heightOfString(label, { width: 275 });
         doc.text(label, colProducto + 6, y, { width: 275 });
-        doc.text(String(it?.quantity ?? 0), colCant, y, { width: 50, align: "right" });
+        doc.text(String(qty), colCant, y, { width: 50, align: "right" });
         doc.text(money(it?.unitPrice), colPrecio, y, { width: 70, align: "right" });
         doc.text(money(sub), colSub, y, { width: 85, align: "right" });
         y += Math.max(h, 12) + 5;
@@ -167,10 +177,20 @@ export function buildRemitoPdf(order) {
       doc.font("Helvetica-Bold").fontSize(10).fillColor(paid ? "#166534" : "#92400e").text(
         paid
           ? `Cobrado en el momento — ${capitalize(order.paymentMethod)}`
-          : "A cuenta — pendiente de cobro",
+          : isBranchOrder
+            ? "Se carga a la cuenta corriente del cliente"
+            : "A cuenta — pendiente de cobro",
         margin, y, { width: contentWidth }
       );
       y = doc.y + 6;
+
+      if (shortages.length > 0) {
+        const detail = shortages
+          .map((it) => `${it?.product?.name ?? `#${it.productId}`}: faltaron ${it.quantity - it.deliveredQuantity}`)
+          .join(" · ");
+        doc.font("Helvetica-Bold").fontSize(10).fillColor("#9a3412").text(`Faltantes: ${detail}`, margin, y, { width: contentWidth });
+        y = doc.y + 6;
+      }
 
       if (order?.comments) {
         doc.font("Helvetica").fontSize(10).fillColor("#333").text(`Observaciones: ${order.comments}`, margin, y, { width: contentWidth });

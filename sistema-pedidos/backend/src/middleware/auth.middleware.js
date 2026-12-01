@@ -1,8 +1,14 @@
 import jwt from "jsonwebtoken";
 import prisma from "../prisma.js";
 import { AppError } from "../utils/AppError.js";
+import { generateToken, shouldRefresh } from "../utils/generateToken.js";
 
-// El token dura 7 días, así que una cuenta eliminada/archivada seguiría entrando con
+// Consultas automáticas en segundo plano (campanita, aviso de mensualidad): no cuentan
+// como "usar el sistema", así una pestaña olvidada abierta no mantiene viva la sesión.
+const BACKGROUND_PREFIXES = ["/api/notifications", "/api/billing/status"];
+export const REFRESH_HEADER = "X-Refreshed-Token";
+
+// El token puede seguir vigente un tiempo, así que una cuenta eliminada/archivada seguiría entrando con
 // su token viejo. Por eso se verifica en la base que la cuenta siga activa y que el
 // token sea posterior al último cambio de contraseña. El resultado se guarda 30 segundos
 // en memoria para no consultar la base en cada pedido (la campanita consulta seguido).
@@ -59,6 +65,12 @@ export const authMiddleware = async (req, res, next) => {
     }
   } catch (error) {
     return next(error);
+  }
+
+  // Sesión que se renueva sola mientras se usa (ver utils/generateToken.js)
+  const isBackground = BACKGROUND_PREFIXES.some((p) => req.originalUrl.startsWith(p));
+  if (!isBackground && shouldRefresh(decoded)) {
+    res.setHeader(REFRESH_HEADER, generateToken({ id: decoded.id, role: decoded.role }));
   }
 
   req.user = decoded;

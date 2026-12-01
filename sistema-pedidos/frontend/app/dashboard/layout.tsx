@@ -38,34 +38,48 @@ export default function DashboardLayout({
   useEffect(() => {
     if (!user) return;
 
+    // La lista de no leídas ya trae todas: el contador sale de ahí (antes eran 2
+    // consultas por vuelta).
     const fetchNotifications = async () => {
       try {
-        const [countRes, listRes] = await Promise.all([
-          apiFetch("/api/notifications/unread-count"),
-          apiFetch("/api/notifications?read=false"),
-        ]);
-
-        const countData = await countRes.json().catch(() => ({}));
+        const listRes = await apiFetch("/api/notifications?read=false");
         const listData = await listRes.json().catch(() => []);
 
-        if (countRes.ok) {
-          setNotifications(countData.count || 0);
-        }
-
         if (listRes.ok) {
-          setNotificationList(Array.isArray(listData) ? listData : []);
+          const list = Array.isArray(listData) ? listData : [];
+          setNotificationList(list);
+          setNotifications(list.length);
         }
       } catch (error) {
         console.error(error);
       }
     };
 
-    fetchNotifications();
+    // Se consulta cada 20 s (admin) / 60 s (sucursal), y solo con la pestaña a la vista.
+    // Al volver a la pestaña se consulta en el momento, así no se pierde nada.
+    // (Antes: cada 5 s siempre, aunque la pestaña estuviera minimizada.)
+    const pollingInterval = user.role === "admin" ? 20000 : 60000;
+    let interval: ReturnType<typeof setInterval> | null = null;
 
-    const pollingInterval = user.role === "admin" ? 5000 : 30000;
-    const interval = setInterval(fetchNotifications, pollingInterval);
+    const start = () => {
+      if (interval) return;
+      fetchNotifications();
+      interval = setInterval(fetchNotifications, pollingInterval);
+    };
+    const stop = () => {
+      if (interval) clearInterval(interval);
+      interval = null;
+    };
+    const onVisibility = () => (document.visibilityState === "visible" ? start() : stop());
 
-    return () => clearInterval(interval);
+    if (document.visibilityState === "visible") start();
+    else fetchNotifications(); // carga inicial aunque la pestaña haya abierto en segundo plano
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [user]);
 
   // Estado de la mensualidad del sistema (el aviso de vencimiento solo le llega al admin)

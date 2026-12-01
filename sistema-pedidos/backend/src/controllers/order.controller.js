@@ -159,6 +159,32 @@ export const getOrderPdfClient = async (req, res, next) => {
   }
 };
 
+const sendRemito = (res, orderId, pdf) => {
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `inline; filename="remito-${String(orderId).padStart(6, "0")}.pdf"`);
+  return res.send(pdf);
+};
+
+export const getOrderRemitoAdmin = async (req, res, next) => {
+  try {
+    sendRemito(res, req.params.orderId, await orderService.getOrderRemitoPdf(req.params.orderId));
+  } catch (e) {
+    next(e);
+  }
+};
+
+export const getOrderRemitoClient = async (req, res, next) => {
+  try {
+    sendRemito(
+      res,
+      req.params.orderId,
+      await orderService.getOrderRemitoPdf(req.params.orderId, { userId: req.user.id })
+    );
+  } catch (e) {
+    next(e);
+  }
+};
+
 export const removeItemFromDraft = async (req, res, next) => {
   try {
     await orderService.removeItemFromDraft(

@@ -48,6 +48,8 @@ if (corsOrigins.length === 0) {
 
 app.use(cors({
   origin: corsOrigins.length ? corsOrigins : "*",
+  // el frontend tiene que poder leer el token renovado (sesión que se renueva sola)
+  exposedHeaders: ["X-Refreshed-Token"],
 }));
 app.use(helmet());
 

@@ -1,8 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/api";
+import { downloadOrderRemito } from "@/lib/remito";
 
 export type DeliverItem = {
   id: number;
@@ -77,7 +79,18 @@ export default function DeliverOrderModal({
         toast.error(data?.error || "No se pudo registrar la entrega");
         return;
       }
-      toast.success(data?.message || "Pedido entregado");
+      // el remito sale con lo realmente entregado, para imprimirlo y mandarlo con la mercadería
+      toast.success(data?.message || "Pedido entregado", {
+        duration: 15000,
+        action: {
+          label: "Bajar remito",
+          onClick: () => {
+            downloadOrderRemito(orderId, true).catch((e) =>
+              toast.error(e instanceof Error ? e.message : "No se pudo generar el remito")
+            );
+          },
+        },
+      });
       onDelivered();
     } catch {
       toast.error("Error de red");
@@ -86,8 +99,17 @@ export default function DeliverOrderModal({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={(e) => e.stopPropagation()}>
+  // Se dibuja directo en <body> (portal): adentro de la tarjeta del pedido quedaba
+  // recortada, porque la tarjeta se mueve al pasar el mouse y eso "encierra" a la ventana.
+  // stopPropagation: aunque se dibuje afuera, React sigue pasando los eventos a la
+  // tarjeta, y un clic o un Enter acá abrirían el detalle del pedido.
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
       <div className="relative flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
         <div className="border-b p-5">
@@ -174,6 +196,7 @@ export default function DeliverOrderModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

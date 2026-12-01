@@ -1,7 +1,9 @@
 import prisma from "../prisma.js";
 import { AppError } from "../utils/AppError.js";
 import { buildOrderPdf } from "../utils/orderPdf.js";
+import { buildRemitoPdf } from "../utils/remitoPdf.js";
 import { sendOrderEmail } from "../utils/mailer.js";
+import { escapeHtml, oneLine } from "../utils/html.js";
 import { isPlaceholderEmail, customerTaxId } from "../utils/customer.js";
 import { logStockMovement } from "../utils/history.js";
 import { PAYMENT_METHOD_IDS, getEditWindowMinutes, getEditableUntil, formatWindow } from "../utils/payment.js";
@@ -401,13 +403,13 @@ export const sendOrder = async (orderId, userId) => {
       if (adminEmails.length > 0) {
         await sendOrderEmail({
           to: adminEmails.join(","),
-          subject: `📦 Pedido #${orderToEmail.id} - ${orderToEmail.user?.name ?? "Cliente"}`,
+          subject: `📦 Pedido #${orderToEmail.id} - ${oneLine(orderToEmail.user?.name ?? "Cliente")}`,
           html: `
             <div style="font-family: Arial, sans-serif;">
             <h2>Nuevo pedido recibido</h2>
             <p><b>Pedido:</b> #${orderToEmail.id}</p>
-            <p><b>Cliente:</b> ${orderToEmail.user?.name ?? "-"}</p>
-            <p><b>Email:</b> ${orderToEmail.user?.email ?? "-"}</p>
+            <p><b>Cliente:</b> ${escapeHtml(orderToEmail.user?.name ?? "-")}</p>
+            <p><b>Email:</b> ${escapeHtml(orderToEmail.user?.email ?? "-")}</p>
             <p>Adjunto va el PDF con el detalle del pedido.</p>
           </div>
         `,
@@ -419,9 +421,8 @@ export const sendOrder = async (orderId, userId) => {
   } catch (e) {
     // producción: NO rompas el flujo si falla el mail, solo logueá
     
-    console.error("No se pudo enviar email/PDF:", e);
-    console.error("Drbug result.order:", orderToEmail);
-    console.error("Drbug admins:", adminsToEmail);
+    // (sin volcar el pedido ni los admins al log: tienen datos personales)
+    console.error(`No se pudo enviar el email/PDF del pedido #${orderToEmail?.id}:`, e?.message ?? e);
   }
 })();
   return { ...result.order, priceChanges: result.priceChanges };
@@ -707,6 +708,33 @@ export const getOrderPdfForClient = async (orderId, userId) => {
   return buildOrderPdf(order);
 };
 
+// Remito de un pedido ya entregado (pedido de sucursal o venta al público).
+// Con userId, solo si el pedido es de ese cliente (la sucursal baja su propio remito).
+export const getOrderRemitoPdf = async (orderId, { userId } = {}) => {
+  const id = Number(orderId);
+  if (Number.isNaN(id)) throw new AppError("ID inválido", 400);
+
+  const order = await prisma.order.findUnique({
+    where: { id },
+    include: {
+      user: {
+        select: {
+          id: true, name: true, lastName: true, legalName: true, dniCuil: true,
+          address: true, phone: true, email: true, contactEmail: true,
+        },
+      },
+      items: { include: { product: true } },
+    },
+  });
+  if (!order) throw new AppError("Orden no encontrada", 404);
+  if (userId !== undefined && order.userId !== userId) throw new AppError("No es tu orden", 403);
+  if (order.status !== "delivered") {
+    throw new AppError("El remito está disponible cuando el pedido se entrega", 400);
+  }
+
+  return buildRemitoPdf(order);
+};
+
 const recalcTotalForOrder = (tx, orderId, userId) => refreshDraftPricing(tx, orderId, userId);
 
 export const removeItemFromDraft = async (orderId, itemId, userId) => {
@@ -990,16 +1018,16 @@ export const editConfirmedOrder = async (orderId, userId, body) => {
 
       const pdfBuffer = await buildOrderPdf(result.order);
       const list = result.changes.length
-        ? `<ul>${result.changes.map((c) => `<li>${c}</li>`).join("")}</ul>`
+        ? `<ul>${result.changes.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul>`
         : "";
       await sendOrderEmail({
         to: adminEmails.join(","),
-        subject: `✏️ Pedido #${oid} MODIFICADO - ${result.order.user?.name ?? "Cliente"}`,
+        subject: `✏️ Pedido #${oid} MODIFICADO - ${oneLine(result.order.user?.name ?? "Cliente")}`,
         html: `
           <div style="font-family: Arial, sans-serif;">
             <h2>El cliente modificó un pedido</h2>
             <p><b>Pedido:</b> #${oid}</p>
-            <p><b>Cliente:</b> ${result.order.user?.name ?? "-"}</p>
+            <p><b>Cliente:</b> ${escapeHtml(result.order.user?.name ?? "-")}</p>
             ${list}
             <p>Adjunto va el PDF con el pedido actualizado.</p>
           </div>

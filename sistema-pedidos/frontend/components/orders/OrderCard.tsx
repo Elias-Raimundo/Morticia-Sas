@@ -8,6 +8,7 @@ import { PAYMENT_LABELS } from "./PaymentMethodPicker";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { CreditCard, Pencil } from "lucide-react";
 import DeliverOrderModal from "./DeliverOrderModal";
+import { downloadOrderRemito } from "@/lib/remito";
 type OrderStatus = "draft" | "confirmed" | "delivered" | "cancelled";
 
 interface OrderItem{
@@ -85,6 +86,31 @@ export default function OrderCard({
   const confirmDialog = useConfirm();
   const [loading, setLoading] = useState<null | "confirm" | "cancel" | "deliver" | "delete" >(null);
   const [delivering, setDelivering] = useState(false);
+  const [remitoLoading, setRemitoLoading] = useState(false);
+
+  const getRemito = async () => {
+    setRemitoLoading(true);
+    try {
+      await downloadOrderRemito(order.id, isAdmin);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo generar el remito");
+    } finally {
+      setRemitoLoading(false);
+    }
+  };
+
+  const remitoButton = order.status === "delivered" && (
+    <button
+      onClick={(e) => {
+        e.stopPropagation();
+        getRemito();
+      }}
+      disabled={remitoLoading}
+      className="w-full rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-60 sm:w-auto"
+    >
+      {remitoLoading ? "Generando..." : "Remito"}
+    </button>
+  );
 
   const orderId = String(order.id);
 
@@ -287,6 +313,11 @@ export default function OrderCard({
           </div>
 
           {/* Client actions */}
+          {/* Remito (sucursal) */}
+          {!isAdmin && order.status === "delivered" && (
+            <div className="mt-1 flex flex-col gap-2 sm:flex-row">{remitoButton}</div>
+          )}
+
           {canClientEdit && (
             <div className="mt-1 flex flex-col gap-2 sm:flex-row">
               <button
@@ -353,7 +384,9 @@ export default function OrderCard({
                 </button>
               )}
 
-              {!canDeliver && !canCancel && (
+              {remitoButton}
+
+              {!canDeliver && !canCancel && order.status !== "delivered" && (
                 <span className="inline-flex w-fit rounded-full bg-gray-100 px-3 py-1 text-sm text-gray-500">
                   Sin acciones
                 </span>

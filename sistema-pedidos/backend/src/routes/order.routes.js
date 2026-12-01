@@ -147,6 +147,24 @@ router.get(
   orderController.getOrderPdfClient
 );
 
+// ADMIN: remito de un pedido entregado
+router.get(
+  "/:orderId/remito",
+  authMiddleware,
+  requireRole("admin"),
+  validate(orderIdParamSchema, "params"),
+  orderController.getOrderRemitoAdmin
+);
+
+// CLIENT: remito de su pedido entregado
+router.get(
+  "/my/:orderId/remito",
+  authMiddleware,
+  requireRole("client"),
+  validate(orderIdParamSchema, "params"),
+  orderController.getOrderRemitoClient
+);
+
 // ✅ Quitar un item del draft
 router.delete(
   "/:orderId/items/:itemId",
